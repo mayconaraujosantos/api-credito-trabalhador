@@ -1,0 +1,8 @@
+# Perfil exclusivo dos testes: isola a suíte de variáveis do ambiente local
+# (ex.: SPRING_PROFILES_ACTIVE=prod no shell) e usa o H2 em memória.
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    clean-disabled: true

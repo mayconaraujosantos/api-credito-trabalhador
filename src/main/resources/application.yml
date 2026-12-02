@@ -7,6 +7,16 @@ spring:
     virtual:
       enabled: true
 
+  # Banco padrão de desenvolvimento/testes: H2 em memória no modo PostgreSQL.
+  # Em produção use o profile `prod` (PostgreSQL real).
+  datasource:
+    url: jdbc:h2:mem:consig;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+    hikari:
+      maximum-pool-size: 5
+
   jpa:
     open-in-view: false
     hibernate:
