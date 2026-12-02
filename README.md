@@ -1,0 +1,102 @@
+# API Consignado CLT
+
+API REST para simulação, análise de margem e contratação de empréstimo consignado privado (CLT), inspirada no fluxo do programa **Crédito do Trabalhador**.
+
+Projeto de estudo/portfólio com arquitetura limpa, regras financeiras reais (Tabela Price, margem de 35%) e segurança stateless via JWT.
+
+> Base de conhecimento do domínio: [`rag-consignado-clt.md`](./rag-consignado-clt.md)
+
+## Stack
+
+| Camada | Tecnologia |
+| :--- | :--- |
+| Linguagem | Java 21 (LTS) — Records, Pattern Matching, Sealed Interfaces, Virtual Threads |
+| Framework | Spring Boot 4.0.x (Spring Framework 7 / Jakarta EE 11) |
+| Build | Gradle 9 (Wrapper) |
+| Segurança | Spring Security 7 — OAuth2 Resource Server (JWT) + Lambda DSL |
+| Persistência | Spring Data JPA + PostgreSQL (H2 em memória por padrão) + Flyway |
+| Resiliência/Integração | Declarative HTTP Clients (`@HttpExchange`) |
+| Observabilidade | Spring Boot Actuator |
+
+## Requisitos
+
+- JDK 21 (o build usa *toolchain* 21; com SDKMAN o arquivo `.sdkmanrc` já fixa a versão)
+- Nenhuma instalação de Gradle é necessária (wrapper incluído)
+
+```bash
+sdk env install   # instala a JDK definida no .sdkmanrc
+sdk env           # ativa a JDK 21 na sessão atual
+```
+
+## Como executar
+
+```bash
+# Ambiente padrão (H2 em memória, banco zerado a cada start)
+./gradlew bootRun
+
+# Ambiente com PostgreSQL
+DB_HOST=localhost DB_NAME=consig DB_USER=consig DB_PASSWORD=consig \
+  ./gradlew bootRun --args='--spring.profiles.active=prod'
+```
+
+Aplicação sobe em `http://localhost:8080`; health check em `/actuator/health`.
+
+### Build e testes
+
+```bash
+./gradlew build      # compila + testa + gera o jar em build/libs
+./gradlew test       # apenas os testes
+./gradlew clean      # limpa artefatos
+```
+
+## Estrutura de pacotes
+
+```text
+com.estudo.consignado
+├── config/              # Security 7, OpenAPI, Virtual Threads
+├── controller/          # Endpoints REST e DTOs (Records)
+├── domain/
+│   ├── model/           # Entidades, Value Objects (CPF, Dinheiro) e Sealed States
+│   ├── exception/       # Exceções de domínio (ex.: MargemInsuficienteException)
+│   └── service/         # CalculadoraPriceService, MargemService, AverbacaoService
+├── repository/          # Interfaces Spring Data JPA
+└── integration/         # Declarative HTTP Clients (@HttpExchange) — eSocial/Caixa fictícios
+```
+
+Migrações versionadas ficam em `src/main/resources/db/migration` (Flyway).
+
+## Git Flow
+
+Este repositório adota o modelo **Git Flow** (git-flow AVH), já configurado via `git flow init`.
+
+| Branch | Papel |
+| :--- | :--- |
+| `main` | Código em produção. Recebe apenas merges de `release/*` e `hotfix/*`; cada merge é tagueado. |
+| `develop` | Integração contínua. Branch padrão para desenvolvimento. |
+| `feature/*` | Novas funcionalidades, sempre criadas a partir de (e mescladas em) `develop`. |
+| `release/*` | Estabilização de uma versão; merge em `main` + `develop`. |
+| `hotfix/*` | Correções urgentes criadas a partir de `main`; merge em `main` + `develop`. |
+
+Fluxo do dia a dia:
+
+```bash
+git flow feature start margem-consignavel   # cria feature/margem-consignavel a partir de develop
+# ... commits ...
+git flow feature finish margem-consignavel  # merge em develop e remove a branch
+```
+
+### Convenção de commits
+
+[Conventional Commits](https://www.conventionalcommits.org/):
+
+```text
+<type>(<escopo>): <descrição no imperativo>
+
+feat(margem): calcular margem disponível com parcelas ativas
+fix(price): arredondar parcela com HALF_EVEN
+docs(rag): documentar máquina de estados do contrato
+test(simulacao): cobrir rejeição por margem insuficiente
+chore(build): atualizar wrapper do Gradle
+```
+
+Tipos aceitos: `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `build`, `ci`, `perf`.
