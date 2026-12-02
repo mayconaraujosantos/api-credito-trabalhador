@@ -13,6 +13,7 @@ Projeto de estudo/portfólio com arquitetura limpa, regras financeiras reais (Ta
 | Linguagem | Java 21 (LTS) — Records, Pattern Matching, Sealed Interfaces, Virtual Threads |
 | Framework | Spring Boot 4.0.x (Spring Framework 7 / Jakarta EE 11) |
 | Build | Gradle 9 (Wrapper) |
+| Contrato de API | OpenAPI 3.0.3 (design-first) + OpenAPI Generator (plugin Gradle) |
 | Segurança | Spring Security 7 — OAuth2 Resource Server (JWT) + Lambda DSL |
 | Persistência | Spring Data JPA + PostgreSQL (H2 em memória por padrão) + Flyway |
 | Resiliência/Integração | Declarative HTTP Clients (`@HttpExchange`) |
@@ -64,6 +65,68 @@ com.estudo.consignado
 ```
 
 Migrações versionadas ficam em `src/main/resources/db/migration` (Flyway).
+
+## Contrato da API (design-first)
+
+A spec [`src/main/resources/openapi/api-consig-clt-v1.yaml`](./src/main/resources/openapi/api-consig-clt-v1.yaml) é a fonte de verdade do contrato (OpenAPI 3.0.3). Interfaces de controller e DTOs são **gerados no build** — não edite nada em `build/generated/openapi`.
+
+### `openapi-generator-maven-plugin` → Gradle
+
+O plugin Maven `org.openapitools:openapi-generator-maven-plugin` não funciona no Gradle. O equivalente oficial é o plugin do mesmo projeto:
+
+| Maven | Gradle |
+| :--- | :--- |
+| `org.openapitools:openapi-generator-maven-plugin` | `id 'org.openapi.generator' version '7.28.0'` |
+| goal `generate` | task `openApiGenerate` |
+| goal `validate` | task `openApiValidate` |
+| `<inputSpec>` | `inputSpec` |
+| `<generatorName>` / `<library>` | `generatorName` / `library` |
+| `<configOptions><x>valor</x></configOptions>` | `configOptions = [x: 'valor']` |
+| `<globalProperties>` | `globalProperties = [:]` |
+| `<apiPackage>` / `<modelPackage>` | `apiPackage` / `modelPackage` |
+
+Configuração usada neste projeto (`build.gradle`):
+
+```groovy
+openApiGenerate {
+    generatorName = 'spring'
+    library = 'spring-boot'
+    inputSpec = file('src/main/resources/openapi/api-consig-clt-v1.yaml').path
+    outputDir = layout.buildDirectory.dir('generated/openapi').get().asFile.path
+    apiPackage = 'com.estudo.consignado.api'
+    modelPackage = 'com.estudo.consignado.api.model'
+    configOptions = [
+        interfaceOnly : 'true',   // só interfaces; controllers implementam
+        useSpringBoot4: 'true',   // Spring Boot 4 / Jakarta / Security 7
+        useJspecify   : 'true',   // @Nullable do JSpecify (Spring Framework 7)
+        useTags       : 'true',   // uma interface por tag (AuthApi, ContratosApi, ...)
+        // ...
+    ]
+}
+```
+
+O diretório gerado entra no `sourceSets.main.java`, e `compileJava`/`check` dependem de `openApiGenerate`/`openApiValidate`.
+
+Tasks disponíveis:
+
+```bash
+./gradlew openApiGenerate    # gera interfaces + models
+./gradlew openApiValidate    # valida a spec (roda no ./gradlew build)
+./gradlew openApiGenerators  # lista generators disponíveis
+./gradlew openApiMeta        # scaffold de um generator customizado
+```
+
+Implementar um endpoint = implementar a interface gerada:
+
+```java
+@RestController
+class ContratosController implements ContratosApi {
+    @Override
+    public ResponseEntity<ContratoResponse> contratar(@Valid ContratoRequest request) { ... }
+}
+```
+
+> ⚠️ O plugin ainda usa APIs do Gradle marcadas como deprecated: o build emite o aviso *"incompatible with Gradle 10"*. O wrapper está fixado em Gradle 9.9.3, então não há impacto hoje.
 
 ## Git Flow
 

@@ -2,6 +2,9 @@ plugins {
 	id 'java'
 	id 'org.springframework.boot' version '4.0.10'
 	id 'io.spring.dependency-management' version '1.1.7'
+	// Equivalente Gradle do openapi-generator-maven-plugin:
+	// o plugin oficial do projeto OpenAPI Generator para Gradle.
+	id 'org.openapi.generator' version '7.28.0'
 }
 
 group = 'com.estudo'
@@ -27,6 +30,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.flywaydb:flyway-database-postgresql'
+	implementation 'org.jspecify:jspecify'
 	runtimeOnly 'com.h2database:h2'
 	runtimeOnly 'org.postgresql:postgresql'
 	testImplementation 'org.springframework.boot:spring-boot-starter-actuator-test'
@@ -41,4 +45,73 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+}
+
+// ---------------------------------------------------------------------------
+// OpenAPI Generator (design-first)
+//
+// Maven:  org.openapitools:openapi-generator-maven-plugin
+// Gradle: id 'org.openapi.generator'
+//
+// A spec em src/main/resources/openapi é a fonte de verdade do contrato.
+// O build gera interfaces de controller + DTOs (Records? não: classes Java)
+// em build/generated/openapi, adicionado ao sourceSet main.
+// ---------------------------------------------------------------------------
+def openApiSpec = file('src/main/resources/openapi/api-consig-clt-v1.yaml')
+def openApiOutput = layout.buildDirectory.dir('generated/openapi')
+
+openApiGenerate {
+	generatorName = 'spring'
+	library = 'spring-boot'
+	inputSpec = openApiSpec.path
+	outputDir = openApiOutput.get().asFile.path
+	apiPackage = 'com.estudo.consignado.api'
+	modelPackage = 'com.estudo.consignado.api.model'
+	invokerPackage = 'com.estudo.consignado.api.invoker'
+
+	configOptions = [
+		// gera apenas as interfaces (controllers implementam), sem main/app de exemplo
+		interfaceOnly            : 'true',
+		// Spring Boot 4 / Spring Framework 7: imports jakarta + Security 7
+		useSpringBoot4           : 'true',
+		useJakartaEe             : 'true',
+		// null-safety com JSpecify (@Nullable / @NullMarked), padrão no Spring Framework 7
+		useJspecify              : 'true',
+		// interface por tag do OpenAPI e classes determinísticas
+		useTags                  : 'true',
+		documentationProvider    : 'none',
+		annotationLibrary        : 'none',
+		openApiNullable          : 'false',
+		useResponseEntity        : 'true',
+		useBeanValidation        : 'true',
+		performBeanValidation    : 'true',
+		dateLibrary              : 'java8',
+		hideGenerationTimestamp  : 'true',
+	]
+
+	generateApiTests = false
+	generateModelTests = false
+	generateApiDocumentation = false
+	generateModelDocumentation = false
+}
+
+sourceSets {
+	main {
+		java {
+			srcDir(openApiOutput.map { it.dir('src/main/java') })
+		}
+	}
+}
+
+tasks.named('compileJava') {
+	dependsOn tasks.named('openApiGenerate')
+}
+
+// Valida a spec junto com o `check` (equivalente ao goal openapi-generator:validate do Maven)
+tasks.named('openApiValidate') {
+	inputSpec = openApiSpec.path
+}
+
+tasks.named('check') {
+	dependsOn tasks.named('openApiValidate')
 }
