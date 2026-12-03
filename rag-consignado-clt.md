@@ -153,13 +153,15 @@ framework; os casos de uso dependem apenas de portas, e as implementações (JPA
 controllers) são adapters plugados via configuração.
 
 **Integração externa (Hiperban — Consignado CLT):** a API do parceiro é um adapter de saída
-(`infrastructure/adapter/out/integration/hiperban`) atrás da porta `HiperbanPort`. O contrato
+(`infrastructure/adapter/out/integration/hiperban`) atrás da porta `HiperbanPort`, cobrindo
+iniciar atendimento, iniciar autorização, autorizar por OTP e consultar ofertas (polling). O contrato
 responde **HTTP 200 até em erro**, então o adapter decide por `success` e separa
 `IntegracaoRecusadaException` (negócio, com `error_code`) de `IntegracaoIndisponivelException`
 (timeout/4xx/5xx). DTOs do parceiro (snake_case) nunca cruzam a fronteira: o mapper converte para
-`Atendimento`, `Banco`, `AtendimentoId`, `BancoId` e `TipoAutorizacao` (sealed, com `Desconhecido`
-para tipos novos). Valores monetários usam `BigDecimal`; a API key fica só no backend via
-`HIPERBAN_API_KEY`.
+`Atendimento`, `Banco`, `AtendimentoId`, `BancoId`, `TipoAutorizacao` (sealed, com `Desconhecido`
+para tipos novos), `StatusAutorizacao` e `Oferta`. Valores monetários usam `BigDecimal`/`Dinheiro`
+(os `format: double` da spec são desserializados direto como `BigDecimal`); a API key fica só no
+backend via `HIPERBAN_API_KEY`.
 
 **Testes** espelham a mesma árvore em `src/test/java`: `domain/` e `application/` com testes
 unitários (sem Spring) e fakes das portas, `infrastructure/` com slice tests e `@SpringBootTest`.

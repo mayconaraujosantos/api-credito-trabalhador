@@ -188,17 +188,23 @@ A [API Pública de Consignado CLT da Hiperban](https://hiperban.com.br/docs/clt)
 `infrastructure/adapter/out/integration/hiperban` e o domínio só conhece tipos próprios:
 
 ```text
-IniciarAtendimentoUseCase (application/port/in)
-        │
-        ▼
-HiperbanPort (application/port/out)          ← contrato em tipos do domínio
-        ▲
-        │ implementa
-HiperbanAdapter (adapter/out/integration)     ← client + mapper (ACL)
-        │
-        ▼
-POST /clt/atendimentos (HTTPS)
+IniciarAtendimentoUseCase ─┐
+IniciarAutorizacaoUseCase ─┤
+AutorizarBancoUseCase ─────┼──► HiperbanPort (application/port/out)
+ConsultarOfertasUseCase ───┘            ▲
+                                       │ implementa
+                 HiperbanAdapter (adapter/out/integration)  ← client + mapper (ACL)
+                                       │
+                                       ▼
+POST /clt/atendimentos
+POST /clt/atendimentos/{atendimento_id}/bancos/{banco_id}/iniciar-autorizacao
+POST /clt/atendimentos/{atendimento_id}/bancos/{banco_id}/autorizar
+GET  /clt/atendimentos/{atendimento_id}/bancos/{banco_id}   (polling de ofertas)
 ```
+
+O fluxo completo é: iniciar atendimento → iniciar autorização do banco → cliente conclui a
+autorização (link/OTP/WhatsApp) → `autorizar` com o OTP **ou** polling em `consultarBanco` até o
+status terminal (`autorizado`, `recusado`, `expirado`) → ofertas liberadas.
 
 A spec do parceiro (`v1.1 · set/2026`) é versionada em
 `src/main/resources/openapi/hiperban-clt-v1.1.yaml`. O client é escrito à mão com
@@ -222,13 +228,18 @@ Armadilhas do contrato já cobertas por teste:
   com `tipo` inédito não quebra o fluxo.
 - **IDs são strings** (`atd_xyz`, `bmg`) — encapsulados em `AtendimentoId` / `BancoId`.
 - **`double` nos valores** — regra do projeto: valores monetários usam `BigDecimal` no domínio.
-  Ao implementar a slice de ofertas, o mapper do adapter converte `double` → `BigDecimal`.
+  O mapper desserializa os campos da spec diretamente como `BigDecimal` (sem passar por `double`)
+  e normaliza em `Dinheiro` (duas casas, arredondamento comercial).
+- **Status de autorização** — `aguardando | autorizado | recusado | expirado` viram
+  `StatusAutorizacao`, com `DESCONHECIDO` para valores futuros; só os três últimos são terminais.
 - **Cliente HTTP** — `HttpClient` configurado em HTTP/1.1 e com timeouts de conexão/leitura.
 
 Testes da integração:
 
-- `IniciarAtendimentoServiceTest` — caso de uso com `FakeHiperbanPort`, sem Spring/HTTP.
-- `HiperbanAdapterTest` — `@WireMockTest` cobrindo sucesso, `success:false` e erro HTTP.
+- `IniciarAtendimentoServiceTest`, `IniciarAutorizacaoServiceTest`, `AutorizarBancoServiceTest`,
+  `ConsultarOfertasServiceTest` — casos de uso com `FakeHiperbanPort`, sem Spring/HTTP.
+- `HiperbanAdapterTest` — `@WireMockTest` cobrindo sucesso, `success:false` (`OTP_INVALIDO`),
+  erro HTTP, link de autorização, ofertas e polling.
 - `HiperbanSandboxIT` — contrato real no sandbox; roda só com `HIPERBAN_API_KEY=hb_test_...`
   (tag `sandbox`, fora do CI padrão).
 
