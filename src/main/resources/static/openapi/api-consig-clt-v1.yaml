@@ -25,11 +25,38 @@ tags:
     description: Formalização e averbação do contrato
   - name: folha
     description: Processamento em lote da folha de pagamento
+  - name: atendimentos
+    description: Atendimento e autorização do cliente nos bancos parceiros
 
 security:
   - bearerAuth: []
 
 paths:
+  /atendimentos:
+    post:
+      tags: [atendimentos]
+      operationId: iniciarAtendimento
+      summary: Inicia um atendimento e lista os bancos disponíveis para autorização
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AtendimentoRequest'
+      responses:
+        '201':
+          description: Atendimento criado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AtendimentoResponse'
+        '400':
+          $ref: '#/components/responses/RequisicaoInvalida'
+        '422':
+          $ref: '#/components/responses/RegraDeNegocioViolada'
+        '502':
+          $ref: '#/components/responses/IntegracaoIndisponivel'
+
   /auth/token:
     post:
       tags: [auth]
@@ -247,7 +274,87 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
 
+    IntegracaoIndisponivel:
+      description: Integração com o banco parceiro indisponível
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
   schemas:
+    AtendimentoRequest:
+      type: object
+      required: [cpf, nome, dataNascimento, telefone]
+      properties:
+        cpf:
+          type: string
+          pattern: '^\d{11}$'
+          example: '12345678901'
+        nome:
+          type: string
+          maxLength: 120
+        dataNascimento:
+          type: string
+          format: date
+        telefone:
+          type: string
+          maxLength: 20
+          example: '11999999999'
+        email:
+          type: string
+          format: email
+          nullable: true
+
+    AtendimentoResponse:
+      type: object
+      required: [atendimentoId, bancos]
+      properties:
+        atendimentoId:
+          type: string
+          example: 'atd_xyz'
+        bancos:
+          type: array
+          items:
+            $ref: '#/components/schemas/BancoResponse'
+
+    BancoResponse:
+      type: object
+      required: [bancoId, nome, autorizacao]
+      properties:
+        bancoId:
+          type: string
+          example: 'bmg'
+        nome:
+          type: string
+          example: 'Banco BMG'
+        autorizacao:
+          $ref: '#/components/schemas/AutorizacaoResponse'
+
+    AutorizacaoResponse:
+      type: object
+      required: [tipo, instrucao]
+      properties:
+        tipo:
+          type: string
+          enum: [OTP, LINK, WHATSAPP, NENHUMA, DESCONHECIDO]
+        instrucao:
+          type: string
+          description: Texto orientando o cliente sobre como autorizar
+        url:
+          type: string
+          format: uri
+          nullable: true
+        referencia:
+          type: string
+          nullable: true
+        reenvioPermitido:
+          type: boolean
+          nullable: true
+        expiraEm:
+          type: string
+          format: date-time
+          nullable: true
+
     TokenRequest:
       type: object
       required: [username, password]

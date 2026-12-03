@@ -13,6 +13,9 @@ public sealed interface TipoAutorizacao
 		permits TipoAutorizacao.Otp, TipoAutorizacao.Link, TipoAutorizacao.WhatsApp,
 		TipoAutorizacao.Nenhuma, TipoAutorizacao.Desconhecido {
 
+	/** Texto orientando o cliente sobre como autorizar, comum a todos os tipos. */
+	String instrucao();
+
 	record Otp(String instrucao, boolean reenvioPermitido, @Nullable Instant expiraEm) implements TipoAutorizacao {
 	}
 

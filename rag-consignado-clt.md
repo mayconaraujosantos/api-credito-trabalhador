@@ -79,6 +79,7 @@ O ciclo de vida de uma solicitação segue estritamente a ordem:
 
 | Método | Endpoint | Role / Permissão | Descrição |
 | :--- | :--- | :--- | :--- |
+| `POST` | `/atendimentos` | `ROLE_TRABALHADOR` | Inicia o atendimento no parceiro e lista os bancos disponíveis para autorização. |
 | `POST` | `/auth/token` | `PUBLIC` | Autentica usuário/cliente e retorna JWT. |
 | `POST` | `/trabalhadores/{cpf}/consentimento` | `ROLE_TRABALHADOR` | Registra autorização para consulta de margem. |
 | `GET` | `/trabalhadores/{cpf}/margem` | `ROLE_TRABALHADOR`, `ROLE_ANALISTA` | Retorna salário líquido, margem total (35%) e disponível. |
@@ -162,6 +163,12 @@ responde **HTTP 200 até em erro**, então o adapter decide por `success` e sepa
 para tipos novos), `StatusAutorizacao` e `Oferta`. Valores monetários usam `BigDecimal`/`Dinheiro`
 (os `format: double` da spec são desserializados direto como `BigDecimal`); a API key fica só no
 backend via `HIPERBAN_API_KEY`.
+
+**Adapter de entrada (web):** `AtendimentosController` implementa a interface `AtendimentosApi`
+gerada a partir do contrato e expõe `POST /api/v1/atendimentos`. O `AtendimentoWebMapper` converte
+DTO↔domínio e o `ApiExceptionHandler` traduz erros para RFC 9457 (`application/problem+json`):
+`422` para recusa de negócio, `502` para indisponibilidade do parceiro e `400` para payload
+inválido. O prefixo `/api/v1` é aplicado aos controllers em `WebConfig` (sem afetar Swagger/Actuator).
 
 **Testes** espelham a mesma árvore em `src/test/java`: `domain/` e `application/` com testes
 unitários (sem Spring) e fakes das portas, `infrastructure/` com slice tests e `@SpringBootTest`.

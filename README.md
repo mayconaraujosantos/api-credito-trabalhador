@@ -142,8 +142,12 @@ A spec [`src/main/resources/static/openapi/api-consig-clt-v1.yaml`](./src/main/r
 
 O **Swagger UI** (`/swagger-ui.html`) e o `/v3/api-docs` publicam exatamente esse YAML: o
 `OpenApiConfig` carrega a spec e a registra como bean `OpenAPI`, em vez de deixar o springdoc
-gerar um documento (vazio, enquanto não há controllers) a partir de anotações. Em produção a
-documentação fica desligada (`springdoc.swagger-ui.enabled=false`).
+gerar o documento a partir de anotações. Assim o Swagger continua sendo o contrato acordado,
+mesmo antes de todos os endpoints estarem implementados. Em produção a documentação fica
+desligada (`springdoc.swagger-ui.enabled=false`).
+
+Os controllers da aplicação ficam sob o prefixo versionado `/api/v1` (configurado em
+`WebConfig`), igual ao `servers` declarado na spec.
 
 ### `openapi-generator-maven-plugin` → Gradle
 
@@ -200,6 +204,21 @@ class ContratosController implements ContratosApi {
     public ResponseEntity<ContratoResponse> contratar(@Valid ContratoRequest request) { ... }
 }
 ```
+
+O primeiro adapter de entrada implementado é o `AtendimentosController`
+(`POST /api/v1/atendimentos`). Ele converte o DTO gerado em `DadosCliente`, chama o caso de uso
+`IniciarAtendimentoUseCase` e devolve o atendimento com os bancos e seus tipos de autorização.
+As exceções de negócio/integração são traduzidas para RFC 9457 (`application/problem+json`) pelo
+`ApiExceptionHandler`:
+
+| Exceção | HTTP | Significado |
+| :--- | :--- | :--- |
+| `IntegracaoRecusadaException` | `422` | parceiro recusou a operação (`success:false`) |
+| `IntegracaoIndisponivelException` | `502` | timeout, 4xx/5xx ou resposta fora do contrato |
+| validação/`IllegalArgumentException` | `400` | payload inválido |
+
+Teste: `AtendimentosControllerTest` (`@WebMvcTest`) cobre mapeamento DTO↔domínio, validação e os
+três erros acima.
 
 > ⚠️ O plugin ainda usa APIs do Gradle marcadas como deprecated: o build emite o aviso *"incompatible with Gradle 10"*. O wrapper está fixado em Gradle 9.9.3, então não há impacto hoje.
 
