@@ -15,9 +15,10 @@ Projeto de estudo/portfólio com arquitetura limpa, regras financeiras reais (Ta
 | Build | Gradle 9 (Wrapper) |
 | Contrato de API | OpenAPI 3.0.3 (design-first) + OpenAPI Generator (plugin Gradle) |
 | Segurança | Spring Security 7 — OAuth2 Resource Server (JWT) + Lambda DSL |
-| Persistência | Spring Data JPA + PostgreSQL (H2 em memória por padrão) + Flyway |
+| Persistência | Spring Data JPA + PostgreSQL (H2 em memória nos testes) + Flyway |
 | Resiliência/Integração | Declarative HTTP Clients (`@HttpExchange`) |
 | Observabilidade | Spring Boot Actuator |
+| Documentação | Swagger UI (springdoc-openapi 3) sobre o contrato design-first |
 
 ## Requisitos
 
@@ -32,15 +33,16 @@ sdk env           # ativa a JDK 21 na sessão atual
 ## Como executar
 
 ```bash
-# Ambiente padrão (H2 em memória, banco zerado a cada start)
+# Ambiente padrão (PostgreSQL local; ajuste DB_* se necessário)
 ./gradlew bootRun
 
-# Ambiente com PostgreSQL
-DB_HOST=localhost DB_NAME=consig DB_USER=consig DB_PASSWORD=consig \
-  ./gradlew bootRun --args='--spring.profiles.active=prod'
+# Outro banco/host (ex.: PostgreSQL em outra máquina)
+DB_HOST=192.168.1.10 DB_NAME=consig DB_USER=consig DB_PASSWORD=consig \
+  ./gradlew bootRun
 ```
 
 Aplicação sobe em `http://localhost:8080`; health check em `/actuator/health`.
+Swagger UI em `http://localhost:8080/swagger-ui.html` (contrato em `/v3/api-docs`).
 
 ### Build e testes
 
@@ -78,7 +80,8 @@ com.estudo.consignado
         │   └── mapper/            # DTO gerado <-> modelo de domínio
         └── out/                   # adapters de saída
             ├── persistence/       # JPA: entidades, Spring Data repositories, mappers
-            └── integration/       # @HttpExchange clients (eSocial/Caixa fictícios)
+            └── integration/       # clientes @HttpExchange (Hiperban, eSocial/Caixa fictícios)
+                └── hiperban/      # ACL: client + mapper + adapter da API de Consignado CLT
 ```
 
 Regras do projeto:
@@ -92,6 +95,7 @@ Regras do projeto:
 ```text
 src/test/java/com/estudo/consignado
 ├── HexagonalArchitectureTest.java          # ArchUnit: quebra de regra = build vermelho
+├── support/                                # fakes das portas de saída (ex.: FakeHiperbanPort)
 ├── domain/{model,service,exception}/       # unitários, JUnit puro (sem Spring)
 ├── application/service/                    # unitários com fakes das portas de saída
 └── infrastructure/
@@ -112,7 +116,12 @@ Migrações versionadas ficam em `src/main/resources/db/migration` (Flyway).
 
 ## Contrato da API (design-first)
 
-A spec [`src/main/resources/openapi/api-consig-clt-v1.yaml`](./src/main/resources/openapi/api-consig-clt-v1.yaml) é a fonte de verdade do contrato (OpenAPI 3.0.3). Interfaces de controller e DTOs são **gerados no build** — não edite nada em `build/generated/openapi`.
+A spec [`src/main/resources/static/openapi/api-consig-clt-v1.yaml`](./src/main/resources/static/openapi/api-consig-clt-v1.yaml) é a fonte de verdade do contrato (OpenAPI 3.0.3). Interfaces de controller e DTOs são **gerados no build** — não edite nada em `build/generated/openapi`.
+
+O **Swagger UI** (`/swagger-ui.html`) e o `/v3/api-docs` publicam exatamente esse YAML: o
+`OpenApiConfig` carrega a spec e a registra como bean `OpenAPI`, em vez de deixar o springdoc
+gerar um documento (vazio, enquanto não há controllers) a partir de anotações. Em produção a
+documentação fica desligada (`springdoc.swagger-ui.enabled=false`).
 
 ### `openapi-generator-maven-plugin` → Gradle
 
@@ -135,7 +144,7 @@ Configuração usada neste projeto (`build.gradle`):
 openApiGenerate {
     generatorName = 'spring'
     library = 'spring-boot'
-    inputSpec = file('src/main/resources/openapi/api-consig-clt-v1.yaml').path
+    inputSpec = file('src/main/resources/static/openapi/api-consig-clt-v1.yaml').path
     outputDir = layout.buildDirectory.dir('generated/openapi').get().asFile.path
     apiPackage = 'com.estudo.consignado.infrastructure.adapter.in.web.openapi'
     modelPackage = 'com.estudo.consignado.infrastructure.adapter.in.web.openapi.model'
@@ -171,6 +180,68 @@ class ContratosController implements ContratosApi {
 ```
 
 > ⚠️ O plugin ainda usa APIs do Gradle marcadas como deprecated: o build emite o aviso *"incompatible with Gradle 10"*. O wrapper está fixado em Gradle 9.9.3, então não há impacto hoje.
+
+## Integração com a Hiperban (Consignado CLT)
+
+A [API Pública de Consignado CLT da Hiperban](https://hiperban.com.br/docs/clt) é consumida como
+**adapter de saída**. O contrato do parceiro fica isolado em
+`infrastructure/adapter/out/integration/hiperban` e o domínio só conhece tipos próprios:
+
+```text
+IniciarAtendimentoUseCase ─┐
+IniciarAutorizacaoUseCase ─┤
+AutorizarBancoUseCase ─────┼──► HiperbanPort (application/port/out)
+ConsultarOfertasUseCase ───┘            ▲
+                                       │ implementa
+                 HiperbanAdapter (adapter/out/integration)  ← client + mapper (ACL)
+                                       │
+                                       ▼
+POST /clt/atendimentos
+POST /clt/atendimentos/{atendimento_id}/bancos/{banco_id}/iniciar-autorizacao
+POST /clt/atendimentos/{atendimento_id}/bancos/{banco_id}/autorizar
+GET  /clt/atendimentos/{atendimento_id}/bancos/{banco_id}   (polling de ofertas)
+```
+
+O fluxo completo é: iniciar atendimento → iniciar autorização do banco → cliente conclui a
+autorização (link/OTP/WhatsApp) → `autorizar` com o OTP **ou** polling em `consultarBanco` até o
+status terminal (`autorizado`, `recusado`, `expirado`) → ofertas liberadas.
+
+A spec do parceiro (`v1.1 · set/2026`) é versionada em
+`src/main/resources/openapi/hiperban-clt-v1.1.yaml`. O client é escrito à mão com
+`@HttpExchange` porque o `200` do contrato é um `oneOf` **sem discriminador**, o que não gera
+um client desserializável no OpenAPI Generator.
+
+Variáveis de ambiente:
+
+| Variável | Descrição | Padrão |
+| :--- | :--- | :--- |
+| `HIPERBAN_BASE_URL` | URL base da API | sandbox público da Hiperban |
+| `HIPERBAN_API_KEY` | API key `hb_test_...` / `hb_live_...` | vazio (só para subir o contexto local) |
+
+> A API key é usada apenas no backend (`Authorization: Bearer ...`), nunca no front nem no git.
+
+Armadilhas do contrato já cobertas por teste:
+
+- **HTTP 200 sempre** — o adapter decide por `success`: `false` vira `IntegracaoRecusadaException`
+  (negócio, preservando `error_code`); timeout/4xx/5xx vira `IntegracaoIndisponivelException` (técnica).
+- **Tipos de autorização novos** — `TipoAutorizacao` é `sealed` com `Desconhecido`; um banco novo
+  com `tipo` inédito não quebra o fluxo.
+- **IDs são strings** (`atd_xyz`, `bmg`) — encapsulados em `AtendimentoId` / `BancoId`.
+- **`double` nos valores** — regra do projeto: valores monetários usam `BigDecimal` no domínio.
+  O mapper desserializa os campos da spec diretamente como `BigDecimal` (sem passar por `double`)
+  e normaliza em `Dinheiro` (duas casas, arredondamento comercial).
+- **Status de autorização** — `aguardando | autorizado | recusado | expirado` viram
+  `StatusAutorizacao`, com `DESCONHECIDO` para valores futuros; só os três últimos são terminais.
+- **Cliente HTTP** — `HttpClient` configurado em HTTP/1.1 e com timeouts de conexão/leitura.
+
+Testes da integração:
+
+- `IniciarAtendimentoServiceTest`, `IniciarAutorizacaoServiceTest`, `AutorizarBancoServiceTest`,
+  `ConsultarOfertasServiceTest` — casos de uso com `FakeHiperbanPort`, sem Spring/HTTP.
+- `HiperbanAdapterTest` — `@WireMockTest` cobrindo sucesso, `success:false` (`OTP_INVALIDO`),
+  erro HTTP, link de autorização, ofertas e polling.
+- `HiperbanSandboxIT` — contrato real no sandbox; roda só com `HIPERBAN_API_KEY=hb_test_...`
+  (tag `sandbox`, fora do CI padrão).
 
 ## Git Flow
 
