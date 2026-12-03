@@ -1,3 +1,14 @@
+buildscript {
+	repositories {
+		mavenCentral()
+	}
+	dependencies {
+		// O plugin carrega o flyway-core no classloader do buildscript; o módulo do
+		// PostgreSQL precisa estar no MESMO classloader para o ServiceLoader achá-lo.
+		classpath 'org.flywaydb:flyway-database-postgresql:11.14.1'
+	}
+}
+
 plugins {
 	id 'java'
 	id 'org.springframework.boot' version '4.0.10'
@@ -5,6 +16,9 @@ plugins {
 	// Equivalente Gradle do openapi-generator-maven-plugin:
 	// o plugin oficial do projeto OpenAPI Generator para Gradle.
 	id 'org.openapi.generator' version '7.28.0'
+	// Utilitários de migração (info, migrate, validate, repair, baseline, clean).
+	// Versão alinhada ao flyway-core gerenciado pelo Spring Boot 4.0.10.
+	id 'org.flywaydb.flyway' version '11.14.1'
 }
 
 group = 'com.estudo'
@@ -118,4 +132,29 @@ tasks.named('openApiValidate') {
 
 tasks.named('check') {
 	dependsOn tasks.named('openApiValidate')
+}
+
+// ---------------------------------------------------------------------------
+// Flyway (utilitários de migração)
+//
+// Configuração espelha o datasource da aplicação e aceita overrides por
+// variáveis de ambiente: DB_URL ou DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD.
+//
+// `clean` fica desabilitado por padrão (proteção do Flyway). Para habilitar
+// explicitamente: ./gradlew flywayClean -PallowClean=true
+// ---------------------------------------------------------------------------
+def env = { String nome, String padrao -> System.getenv(nome) ?: padrao }
+def dbHost = env('DB_HOST', 'localhost')
+def dbPort = env('DB_PORT', '5432')
+def dbName = env('DB_NAME', 'consignado_db')
+
+flyway {
+	url = env('DB_URL', "jdbc:postgresql://${dbHost}:${dbPort}/${dbName}")
+	user = env('DB_USER', 'admin')
+	password = env('DB_PASSWORD', 'admin123')
+	// Migra direto da fonte versionada, sem depender de jar/classpath montado.
+	locations = ['filesystem:src/main/resources/db/migration']
+	encoding = 'UTF-8'
+	baselineVersion = providers.gradleProperty('baselineVersion').orElse('1').get()
+	cleanDisabled = !providers.gradleProperty('allowClean').isPresent()
 }

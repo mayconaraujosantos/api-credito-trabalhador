@@ -37,7 +37,7 @@ sdk env           # ativa a JDK 21 na sessão atual
 ./gradlew bootRun
 
 # Outro banco/host (ex.: PostgreSQL em outra máquina)
-DB_HOST=192.168.1.10 DB_NAME=consig DB_USER=consig DB_PASSWORD=consig \
+DB_HOST=192.168.1.10 DB_NAME=consignado_db DB_USER=admin DB_PASSWORD=admin123 \
   ./gradlew bootRun
 ```
 
@@ -50,6 +50,28 @@ Swagger UI em `http://localhost:8080/swagger-ui.html` (contrato em `/v3/api-docs
 ./gradlew build      # compila + testa + gera o jar em build/libs
 ./gradlew test       # apenas os testes
 ./gradlew clean      # limpa artefatos
+```
+
+### Flyway (migrations)
+
+As migrations ficam em `src/main/resources/db/migration`. Os comandos utilitários usam o plugin
+Gradle do Flyway e as mesmas variáveis `DB_*` da aplicação (ou `DB_URL`):
+
+```bash
+make flyway-info       # estado das migrations (aplicadas, pendentes, falhas)
+make flyway-migrate    # aplica migrations pendentes
+make flyway-validate   # valida checksums/nomes das migrations
+make flyway-repair     # remove entradas falhas e realinha checksums
+make flyway-baseline   # cria baseline (BASELINE_VERSION=1 por padrão)
+
+# destrutivo: apaga todos os objetos do schema; exige confirmação explícita
+make flyway-clean CONFIRM=yes
+```
+
+Exemplo apontando para outro banco:
+
+```bash
+make flyway-info DB_HOST=192.168.1.10 DB_NAME=consignado_db DB_USER=admin DB_PASSWORD=admin123
 ```
 
 ## Estrutura (Arquitetura Hexagonal)
