@@ -120,15 +120,40 @@ O ciclo de vida de uma solicitação segue estritamente a ordem:
 
 ---
 
-## 6. Estrutura de Pacotes Sugerida (Clean / Hexagonal Pragmática)
+## 6. Estrutura de Pacotes (Arquitetura Hexagonal)
+
 ```text
 com.estudo.consignado
-├── config/              # Configurações de Security 7, OpenAPI, Virtual Threads
-├── controller/          # Endpoints REST e DTOs (Records)
-├── domain/
-│   ├── model/           # Entidades, Value Objects (CPF, Dinheiro) e Sealed States
-│   ├── exception/       # Exceções de domínio (MargemInsuficienteException)
-│   └── service/         # CalculadoraPriceService, MargemService, AverbacaoService
-├── repository/          # Interfaces Spring Data JPA
-└── integration/         # Declarative HTTP Clients (@HttpExchange) simulando eSocial/Caixa
+├── ApiConsigCltApplication.java   # bootstrap / @SpringBootApplication
+│
+├── domain/                        # núcleo — Java puro (sem Spring, JPA ou Jackson)
+│   ├── model/                     # Entidades, Value Objects (CPF, Dinheiro) e Sealed States
+│   ├── exception/                 # Exceções de domínio (MargemInsuficienteException)
+│   └── service/                   # Regras puras: CalculadoraPriceService, MargemService
+│
+├── application/                   # casos de uso (orquestração)
+│   ├── port/
+│   │   ├── in/                    # portas de entrada (contratos dos casos de uso)
+│   │   └── out/                   # portas de saída (repositórios, integrações)
+│   └── service/                   # SimularConsignadoService, ContratarConsignadoService, AverbacaoService
+│
+└── infrastructure/
+    ├── config/                    # Security 7, OpenAPI, Virtual Threads, beans
+    └── adapter/
+        ├── in/web/                # adapters de entrada (controllers)
+        │   ├── openapi/           # GERADO pelo OpenAPI Generator — não editar
+        │   └── mapper/            # DTO gerado <-> domínio
+        └── out/                   # adapters de saída
+            ├── persistence/       # JPA: entidades, Spring Data repositories, mappers
+            └── integration/       # Declarative HTTP Clients (@HttpExchange) — eSocial/Caixa fictícios
 ```
+
+**Regra de dependência:** `infrastructure → application → domain`. O domínio não conhece
+framework; os casos de uso dependem apenas de portas, e as implementações (JPA, HTTP clients,
+controllers) são adapters plugados via configuração.
+
+**Testes** espelham a mesma árvore em `src/test/java`: `domain/` e `application/` com testes
+unitários (sem Spring) e fakes das portas, `infrastructure/` com slice tests e `@SpringBootTest`.
+`HexagonalArchitectureTest` (ArchUnit) falha o build se a regra de dependência for quebrada.
+
+    

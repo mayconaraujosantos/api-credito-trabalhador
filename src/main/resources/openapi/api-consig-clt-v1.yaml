@@ -1,0 +1,532 @@
+openapi: 3.0.3
+
+info:
+  title: API Consignado CLT
+  version: 1.0.0
+  description: |
+    API para simulação, análise de margem e contratação de empréstimo consignado
+    privado (CLT), inspirada no fluxo do programa Crédito do Trabalhador.
+
+    Este arquivo é a fonte de verdade do contrato (design-first): as interfaces
+    e models Java são geradas pelo plugin `org.openapi.generator` durante o build.
+
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Ambiente local
+
+tags:
+  - name: auth
+    description: Emissão de token JWT
+  - name: trabalhadores
+    description: Consentimento e margem consignável
+  - name: simulacoes
+    description: Simulação de parcelas e CET (sem persistência)
+  - name: contratos
+    description: Formalização e averbação do contrato
+  - name: folha
+    description: Processamento em lote da folha de pagamento
+
+security:
+  - bearerAuth: []
+
+paths:
+  /auth/token:
+    post:
+      tags: [auth]
+      operationId: gerarToken
+      summary: Autentica o usuário/cliente e retorna um JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+      responses:
+        '200':
+          description: Token emitido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          $ref: '#/components/responses/NaoAutorizado'
+
+  /trabalhadores/{cpf}/consentimento:
+    post:
+      tags: [trabalhadores]
+      operationId: registrarConsentimento
+      summary: Registra a autorização (LGPD/Open Finance) de consulta da folha
+      parameters:
+        - $ref: '#/components/parameters/Cpf'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsentimentoRequest'
+      responses:
+        '204':
+          description: Consentimento registrado
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '422':
+          $ref: '#/components/responses/RegraDeNegocioViolada'
+
+  /trabalhadores/{cpf}/margem:
+    get:
+      tags: [trabalhadores]
+      operationId: consultarMargem
+      summary: Retorna salário líquido, margem total (35%) e margem disponível
+      parameters:
+        - $ref: '#/components/parameters/Cpf'
+      responses:
+        '200':
+          description: Margem consignável calculada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MargemResponse'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '422':
+          $ref: '#/components/responses/RegraDeNegocioViolada'
+
+  /simulacoes:
+    post:
+      tags: [simulacoes]
+      operationId: simular
+      summary: Calcula parcelas (Tabela Price), CET e valida a margem sem persistir
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SimulacaoRequest'
+      responses:
+        '200':
+          description: Resultado da simulação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulacaoResponse'
+        '400':
+          $ref: '#/components/responses/RequisicaoInvalida'
+        '422':
+          $ref: '#/components/responses/RegraDeNegocioViolada'
+
+  /contratos:
+    post:
+      tags: [contratos]
+      operationId: contratar
+      summary: Formaliza a solicitação e reserva a margem consignável
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContratoRequest'
+      responses:
+        '201':
+          description: Contrato criado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContratoResponse'
+        '400':
+          $ref: '#/components/responses/RequisicaoInvalida'
+        '422':
+          $ref: '#/components/responses/RegraDeNegocioViolada'
+
+  /contratos/{id}/averbar:
+    patch:
+      tags: [contratos]
+      operationId: averbar
+      summary: Confirma a averbação do desconto em folha e libera o crédito
+      parameters:
+        - $ref: '#/components/parameters/ContratoId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AverbacaoRequest'
+      responses:
+        '200':
+          description: Contrato averbado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContratoResponse'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '409':
+          $ref: '#/components/responses/ConflitoDeEstado'
+
+  /folha/processar-lote:
+    post:
+      tags: [folha]
+      operationId: processarLoteFolha
+      summary: Simula o fechamento mensal do holerite e baixa as parcelas
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FolhaProcessamentoRequest'
+      responses:
+        '200':
+          description: Lote processado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FolhaProcessamentoResponse'
+        '400':
+          $ref: '#/components/responses/RequisicaoInvalida'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Cpf:
+      name: cpf
+      in: path
+      required: true
+      description: CPF do trabalhador (somente dígitos)
+      schema:
+        type: string
+        pattern: '^\d{11}$'
+        example: '12345678901'
+
+    ContratoId:
+      name: id
+      in: path
+      required: true
+      description: Identificador do contrato
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    RequisicaoInvalida:
+      description: Payload inválido
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+    NaoAutorizado:
+      description: Credenciais inválidas ou token ausente/expirado
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+    NaoEncontrado:
+      description: Recurso não encontrado
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+    ConflitoDeEstado:
+      description: Transição de estado inválida para o contrato
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+    RegraDeNegocioViolada:
+      description: 'Regra de negócio violada (ex.: margem insuficiente)'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    TokenRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          example: '12345678901'
+        password:
+          type: string
+          format: password
+
+    TokenResponse:
+      type: object
+      required: [accessToken, tokenType, expiresIn]
+      properties:
+        accessToken:
+          type: string
+        tokenType:
+          type: string
+          example: Bearer
+        expiresIn:
+          type: integer
+          format: int64
+          description: Validade do token em segundos
+          example: 3600
+
+    ConsentimentoRequest:
+      type: object
+      required: [finalidade, canal, aceitoEm]
+      properties:
+        finalidade:
+          type: string
+          enum: [CONSULTA_MARGEM, CONTRATACAO]
+        canal:
+          type: string
+          enum: [OPEN_FINANCE, APP, INTERNET_BANKING]
+        aceitoEm:
+          type: string
+          format: date-time
+
+    ParcelaAtiva:
+      type: object
+      required: [contratoId, valor, competenciaFinal]
+      properties:
+        contratoId:
+          type: string
+          format: uuid
+        valor:
+          type: number
+          multipleOf: 0.01
+          minimum: 0
+        competenciaFinal:
+          type: string
+          description: Última competência descontada (AAAA-MM)
+          pattern: '^\d{4}-\d{2}$'
+          example: '2027-05'
+
+    MargemResponse:
+      type: object
+      required: [cpf, salarioLiquido, margemTotal, margemDisponivel, parcelasAtivas, atualizadoEm]
+      properties:
+        cpf:
+          type: string
+          pattern: '^\d{11}$'
+        salarioLiquido:
+          type: number
+          multipleOf: 0.01
+        margemTotal:
+          type: number
+          multipleOf: 0.01
+          description: Salário líquido x 0,35
+        margemDisponivel:
+          type: number
+          multipleOf: 0.01
+          description: Margem total - soma das parcelas ativas
+        parcelasAtivas:
+          type: array
+          items:
+            $ref: '#/components/schemas/ParcelaAtiva'
+        atualizadoEm:
+          type: string
+          format: date-time
+
+    SimulacaoRequest:
+      type: object
+      required: [cpf, valorSolicitado, quantidadeParcelas]
+      properties:
+        cpf:
+          type: string
+          pattern: '^\d{11}$'
+        valorSolicitado:
+          type: number
+          multipleOf: 0.01
+          minimum: 100
+          maximum: 50000
+        quantidadeParcelas:
+          type: integer
+          minimum: 6
+          maximum: 48
+        taxaJurosMensal:
+          type: number
+          description: 'Taxa mensal (ex.: 0.0185 = 1,85% a.m.). Default aplicado pelo servidor.'
+          minimum: 0.0001
+          maximum: 0.1
+
+    SimulacaoResponse:
+      type: object
+      required:
+        - valorSolicitado
+        - valorParcela
+        - taxaJurosMensal
+        - quantidadeParcelas
+        - cetAnual
+        - margemDisponivel
+        - aprovada
+      properties:
+        valorSolicitado:
+          type: number
+          multipleOf: 0.01
+        valorParcela:
+          type: number
+          multipleOf: 0.01
+        taxaJurosMensal:
+          type: number
+        quantidadeParcelas:
+          type: integer
+        cetAnual:
+          type: number
+          description: Custo Efetivo Total anualizado
+        margemDisponivel:
+          type: number
+          multipleOf: 0.01
+        aprovada:
+          type: boolean
+        valorMaximoPermitido:
+          type: number
+          multipleOf: 0.01
+          nullable: true
+          description: Preenchido quando a simulação é ajustada à margem
+
+    ContratoRequest:
+      type: object
+      required: [cpf, valorSolicitado, quantidadeParcelas, taxaJurosMensal, aceiteTermos]
+      properties:
+        cpf:
+          type: string
+          pattern: '^\d{11}$'
+        valorSolicitado:
+          type: number
+          multipleOf: 0.01
+          minimum: 100
+          maximum: 50000
+        quantidadeParcelas:
+          type: integer
+          minimum: 6
+          maximum: 48
+        taxaJurosMensal:
+          type: number
+          minimum: 0.0001
+          maximum: 0.1
+        aceiteTermos:
+          type: boolean
+
+    AverbacaoRequest:
+      type: object
+      required: [dataAverbacao, matriculaEmpregador]
+      properties:
+        dataAverbacao:
+          type: string
+          format: date-time
+        matriculaEmpregador:
+          type: string
+          maxLength: 40
+
+    ContratoStatus:
+      type: string
+      description: Máquina de estados do contrato
+      enum:
+        - SIMULADO
+        - AGUARDANDO_AUTORIZACAO_DADOS
+        - EM_ANALISE
+        - APROVADO
+        - REPROVADO
+        - AVERBADO
+        - LIQUIDADO
+        - CANCELADO
+
+    ContratoResponse:
+      type: object
+      required:
+        - id
+        - cpf
+        - valorSolicitado
+        - valorParcela
+        - taxaJurosMensal
+        - cetAnual
+        - quantidadeParcelas
+        - status
+        - dataCriacao
+      properties:
+        id:
+          type: string
+          format: uuid
+        cpf:
+          type: string
+          pattern: '^\d{11}$'
+        valorSolicitado:
+          type: number
+          multipleOf: 0.01
+        valorParcela:
+          type: number
+          multipleOf: 0.01
+        taxaJurosMensal:
+          type: number
+        cetAnual:
+          type: number
+        quantidadeParcelas:
+          type: integer
+        status:
+          $ref: '#/components/schemas/ContratoStatus'
+        dataCriacao:
+          type: string
+          format: date-time
+        dataAverbacao:
+          type: string
+          format: date-time
+          nullable: true
+
+    FolhaProcessamentoRequest:
+      type: object
+      required: [competencia]
+      properties:
+        competencia:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          example: '2026-12'
+        empregadorCnpj:
+          type: string
+          pattern: '^\d{14}$'
+
+    FolhaProcessamentoResponse:
+      type: object
+      required:
+        - competencia
+        - contratosProcessados
+        - parcelasDescontadas
+        - parcelasInadimplentes
+        - valorTotalDescontado
+        - processadoEm
+      properties:
+        competencia:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+        contratosProcessados:
+          type: integer
+        parcelasDescontadas:
+          type: integer
+        parcelasInadimplentes:
+          type: integer
+        valorTotalDescontado:
+          type: number
+          multipleOf: 0.01
+        processadoEm:
+          type: string
+          format: date-time
+
+    Problem:
+      type: object
+      description: Erro no padrão RFC 9457 (application/problem+json)
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri

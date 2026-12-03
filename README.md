@@ -13,6 +13,7 @@ Projeto de estudo/portfólio com arquitetura limpa, regras financeiras reais (Ta
 | Linguagem | Java 21 (LTS) — Records, Pattern Matching, Sealed Interfaces, Virtual Threads |
 | Framework | Spring Boot 4.0.x (Spring Framework 7 / Jakarta EE 11) |
 | Build | Gradle 9 (Wrapper) |
+| Contrato de API | OpenAPI 3.0.3 (design-first) + OpenAPI Generator (plugin Gradle) |
 | Segurança | Spring Security 7 — OAuth2 Resource Server (JWT) + Lambda DSL |
 | Persistência | Spring Data JPA + PostgreSQL (H2 em memória por padrão) + Flyway |
 | Resiliência/Integração | Declarative HTTP Clients (`@HttpExchange`) |
@@ -49,21 +50,127 @@ Aplicação sobe em `http://localhost:8080`; health check em `/actuator/health`.
 ./gradlew clean      # limpa artefatos
 ```
 
-## Estrutura de pacotes
+## Estrutura (Arquitetura Hexagonal)
+
+Ports & Adapters com dependências apontando sempre para dentro:
+`infrastructure → application → domain`.
 
 ```text
 com.estudo.consignado
-├── config/              # Security 7, OpenAPI, Virtual Threads
-├── controller/          # Endpoints REST e DTOs (Records)
-├── domain/
-│   ├── model/           # Entidades, Value Objects (CPF, Dinheiro) e Sealed States
-│   ├── exception/       # Exceções de domínio (ex.: MargemInsuficienteException)
-│   └── service/         # CalculadoraPriceService, MargemService, AverbacaoService
-├── repository/          # Interfaces Spring Data JPA
-└── integration/         # Declarative HTTP Clients (@HttpExchange) — eSocial/Caixa fictícios
+├── ApiConsigCltApplication.java   # bootstrap / @SpringBootApplication
+│
+├── domain/                        # núcleo — Java puro (sem Spring, JPA ou Jackson)
+│   ├── model/                     # Entidades, Value Objects (CPF, Dinheiro), Sealed States
+│   ├── exception/                 # Exceções de domínio (MargemInsuficienteException, ...)
+│   └── service/                   # Regras puras: CalculadoraPriceService, MargemService
+│
+├── application/                   # casos de uso (orquestração)
+│   ├── port/
+│   │   ├── in/                    # portas de entrada (contratos dos casos de uso)
+│   │   └── out/                   # portas de saída (repositórios, integrações)
+│   └── service/                   # SimularConsignadoService, ContratarConsignadoService, ...
+│
+└── infrastructure/
+    ├── config/                    # Security 7, OpenAPI, Virtual Threads, beans
+    └── adapter/
+        ├── in/web/                # adapters de entrada
+        │   ├── openapi/           # GERADO pelo OpenAPI Generator — não editar
+        │   └── mapper/            # DTO gerado <-> modelo de domínio
+        └── out/                   # adapters de saída
+            ├── persistence/       # JPA: entidades, Spring Data repositories, mappers
+            └── integration/       # @HttpExchange clients (eSocial/Caixa fictícios)
 ```
 
+Regras do projeto:
+
+- `domain` e `application` não importam `org.springframework`, `jakarta.persistence` nem `com.fasterxml.jackson`.
+- Casos de uso dependem apenas de `domain` + portas (`application/port/out`); as implementações ficam em `infrastructure/adapter/out`.
+- Controllers implementam as interfaces geradas em `infrastructure/adapter/in/web/openapi` e convertem DTOs para o domínio via mapper.
+
+### Testes (espelho da arquitetura)
+
+```text
+src/test/java/com/estudo/consignado
+├── HexagonalArchitectureTest.java          # ArchUnit: quebra de regra = build vermelho
+├── domain/{model,service,exception}/       # unitários, JUnit puro (sem Spring)
+├── application/service/                    # unitários com fakes das portas de saída
+└── infrastructure/
+    ├── ApiConsigCltApplicationTests.java   # smoke test @SpringBootTest
+    └── adapter/
+        ├── in/web/                         # @WebMvcTest / MockMvc
+        └── out/{persistence,integration}/  # @DataJpaTest (H2/Testcontainers), WireMock
+```
+
+Estratégia por camada:
+
+- **`domain` / `application`** — testes unitários rápidos, sem contexto Spring; portas de saída substituídas por fakes em memória.
+- **`infrastructure`** — testes de integração: slice tests (`@WebMvcTest`, `@DataJpaTest`) para cada adapter e `@SpringBootTest` só para o contexto completo.
+- **`HexagonalArchitectureTest`** (ArchUnit 1.4.1) — verifica que `domain` não importa framework, `application` não depende de `infrastructure`, portas são interfaces e adapters de entrada/saída não se conhecem. Enquanto os pacotes estão vazios, as regras usam `allowEmptyShould(true)`; remover quando as camadas forem populadas.
+- **`application-test.yml`** + `@ActiveProfiles("test")` — isola os testes do `SPRING_PROFILES_ACTIVE` do shell (H2 em memória).
+
 Migrações versionadas ficam em `src/main/resources/db/migration` (Flyway).
+
+## Contrato da API (design-first)
+
+A spec [`src/main/resources/openapi/api-consig-clt-v1.yaml`](./src/main/resources/openapi/api-consig-clt-v1.yaml) é a fonte de verdade do contrato (OpenAPI 3.0.3). Interfaces de controller e DTOs são **gerados no build** — não edite nada em `build/generated/openapi`.
+
+### `openapi-generator-maven-plugin` → Gradle
+
+O plugin Maven `org.openapitools:openapi-generator-maven-plugin` não funciona no Gradle. O equivalente oficial é o plugin do mesmo projeto:
+
+| Maven | Gradle |
+| :--- | :--- |
+| `org.openapitools:openapi-generator-maven-plugin` | `id 'org.openapi.generator' version '7.28.0'` |
+| goal `generate` | task `openApiGenerate` |
+| goal `validate` | task `openApiValidate` |
+| `<inputSpec>` | `inputSpec` |
+| `<generatorName>` / `<library>` | `generatorName` / `library` |
+| `<configOptions><x>valor</x></configOptions>` | `configOptions = [x: 'valor']` |
+| `<globalProperties>` | `globalProperties = [:]` |
+| `<apiPackage>` / `<modelPackage>` | `apiPackage` / `modelPackage` |
+
+Configuração usada neste projeto (`build.gradle`):
+
+```groovy
+openApiGenerate {
+    generatorName = 'spring'
+    library = 'spring-boot'
+    inputSpec = file('src/main/resources/openapi/api-consig-clt-v1.yaml').path
+    outputDir = layout.buildDirectory.dir('generated/openapi').get().asFile.path
+    apiPackage = 'com.estudo.consignado.infrastructure.adapter.in.web.openapi'
+    modelPackage = 'com.estudo.consignado.infrastructure.adapter.in.web.openapi.model'
+    configOptions = [
+        interfaceOnly : 'true',   // só interfaces; controllers implementam
+        useSpringBoot4: 'true',   // Spring Boot 4 / Jakarta / Security 7
+        useJspecify   : 'true',   // @Nullable do JSpecify (Spring Framework 7)
+        useTags       : 'true',   // uma interface por tag (AuthApi, ContratosApi, ...)
+        // ...
+    ]
+}
+```
+
+O diretório gerado entra no `sourceSets.main.java`, e `compileJava`/`check` dependem de `openApiGenerate`/`openApiValidate`.
+
+Tasks disponíveis:
+
+```bash
+./gradlew openApiGenerate    # gera interfaces + models
+./gradlew openApiValidate    # valida a spec (roda no ./gradlew build)
+./gradlew openApiGenerators  # lista generators disponíveis
+./gradlew openApiMeta        # scaffold de um generator customizado
+```
+
+Implementar um endpoint = implementar a interface gerada:
+
+```java
+@RestController
+class ContratosController implements ContratosApi {
+    @Override
+    public ResponseEntity<ContratoResponse> contratar(@Valid ContratoRequest request) { ... }
+}
+```
+
+> ⚠️ O plugin ainda usa APIs do Gradle marcadas como deprecated: o build emite o aviso *"incompatible with Gradle 10"*. O wrapper está fixado em Gradle 9.9.3, então não há impacto hoje.
 
 ## Git Flow
 
