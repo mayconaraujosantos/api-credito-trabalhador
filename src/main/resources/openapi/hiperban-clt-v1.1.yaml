@@ -1,0 +1,699 @@
+openapi: 3.1.0
+info:
+  title: Hiperban — API Pública Consignado CLT
+  version: v1.1 · set/2026
+  description: |
+    API para parceiros originarem operações de **Consignado CLT** através da Hiperban.
+
+    O parceiro integra **uma única vez** e passa a acessar todos os bancos CLT da
+    Hiperban. A complexidade de cada banco (autenticação, tokens, mecanismos de
+    autorização do cliente) é escondida por trás de um contrato estável.
+
+    ## Como funciona
+    1. O parceiro inicia um **atendimento** enviando o CPF e os dados do cliente.
+       A Hiperban devolve a **lista de bancos CLT disponíveis**, cada um com o seu
+       tipo de autorização (`otp`, `link`, `whatsapp`).
+    2. O cliente decide **em quais bancos** quer autorizar. Para cada banco escolhido,
+       o parceiro dispara a autorização (`iniciar-autorizacao`) e conduz o cliente
+       conforme o `tipo`.
+    3. Após a autorização de um banco, a Hiperban devolve a **oferta** daquele banco.
+    4. O parceiro escolhe a melhor oferta e **efetiva** a proposta, recebendo o link
+       de formalização.
+    5. O andamento é acompanhado por **polling** do status da proposta.
+
+    ## Convenções importantes
+    - **HTTP 200 sempre.** Mesmo em erro, o status HTTP é 200. Distinga sucesso de
+      erro pelo campo `success` do corpo, **nunca** pelo status HTTP.
+    - **IDs são strings.** Todo identificador é string, mesmo que pareça número.
+    - **Valores em reais decimais** com duas casas (ex.: `5000.00`). Nunca centavos.
+    - **Extensibilidade:** bancos novos aparecem automaticamente na lista. Trate o
+      `tipo` de autorização genericamente (com um caso `default`) para não quebrar
+      quando um banco novo trouxer um mecanismo inédito.
+
+    ## Ambiente de testes (sandbox)
+    Use o servidor de **Homologação (sandbox)** com uma chave `hb_test_` (solicite à Hiperban). No sandbox nada é efetivado de verdade — as respostas são simuladas, mas no mesmo formato da produção. Dicas para testar:
+    - **OTP:** o código de teste que autoriza é sempre `123456`. Qualquer outro retorna `OTP_INVALIDO`.
+    - **Status da proposta:** no sandbox, o status é determinístico pelo último caractere do `proposta_id`: termina em 0–4 → `EM_ANALISE`; 5–7 → `APROVADA`; 8 → `PAGA`; 9 → `RECUSADA`; letra → `AGUARDANDO_ASSINATURA`.
+    - A chave de **produção** (`hb_live_`) é liberada após a homologação e exige assinatura ativa.
+
+    ## Bancos suportados
+    | Banco | Produto | Status |
+    | --- | --- | --- |
+    | BMG | Consignado Privado CLT | Disponível |
+    | C6 | Crédito do Trabalhador CLT | Disponível |
+    | Soma | Crédito do Trabalhador CLT | Disponível |
+    | Facta | Crédito do Trabalhador CLT | Disponível |
+    | Crefaz | Crédito do Trabalhador | Disponível |
+
+  contact:
+    name: Suporte de Integração Hiperban
+    url: https://hiperban.com.br
+
+servers:
+  - url: https://txpeuzciifiuahgskftt.supabase.co/functions/v1/clt-public-api
+    description: Homologação (sandbox) — disponível para testes com chave hb_test_
+  - url: https://api.hiperban.com.br/v1
+    description: Produção — em breve
+
+security:
+  - ApiKeyAuth: []
+
+tags:
+  - name: Atendimentos
+    description: Início da jornada do cliente e listagem de bancos disponíveis.
+  - name: Autorização
+    description: Disparo e conclusão da autorização do cliente, por banco.
+  - name: Ofertas
+    description: Consulta e edição de ofertas liberadas após a autorização.
+  - name: Propostas
+    description: Efetivação e acompanhamento de status.
+
+paths:
+  /clt/atendimentos:
+    post:
+      tags: [Atendimentos]
+      summary: Iniciar atendimento
+      description: |
+        Cria um atendimento para um cliente e devolve a **lista de bancos CLT
+        disponíveis**, cada um com o seu `tipo` de autorização.
+
+        **Modelo Lazy:** nada é disparado aqui. Os payloads específicos de cada
+        autorização (`url`, `referencia`, `expira_em`) só aparecem depois de o
+        parceiro chamar `iniciar-autorizacao` para o banco escolhido.
+      operationId: iniciarAtendimento
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IniciarAtendimentoRequest'
+      responses:
+        '200':
+          description: Atendimento criado (ou erro — verifique `success`).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/IniciarAtendimentoResponse'
+                  - $ref: '#/components/schemas/ErroResponse'
+              examples:
+                sucesso:
+                  value:
+                    success: true
+                    atendimento_id: atd_xyz
+                    bancos:
+                      - banco_id: bmg
+                        nome: BMG
+                        autorizacao:
+                          tipo: otp
+                          instrucao: Autorização por código SMS.
+                      - banco_id: c6
+                        nome: C6
+                        autorizacao:
+                          tipo: link
+                          instrucao: Autorização por link gerado pelo banco; o parceiro encaminha ao cliente, que conclui com selfie.
+                      - banco_id: soma
+                        nome: Soma
+                        autorizacao:
+                          tipo: link
+                          instrucao: Autorização por link enviado ao cliente.
+                      - banco_id: facta
+                        nome: Facta
+                        autorizacao:
+                          tipo: whatsapp
+                          instrucao: Autorização por WhatsApp.
+                      - banco_id: crefaz
+                        nome: Crefaz
+                        autorizacao:
+                          tipo: otp
+                          instrucao: Autorização por código SMS.
+                erro:
+                  value:
+                    success: false
+                    error_code: CLIENTE_INVALIDO
+                    error: CPF inválido.
+
+  /clt/atendimentos/{atendimento_id}/bancos/{banco_id}/iniciar-autorizacao:
+    post:
+      tags: [Autorização]
+      summary: Iniciar autorização de um banco
+      description: |
+        Dispara a autorização do cliente para **um banco específico**, quando o
+        cliente decide autorizá-lo. Retorna o payload do `tipo` daquele banco:
+        - `otp` (BMG, Crefaz): dispara o SMS; retorna `reenvio_permitido` e `expira_em` (~30 min).
+        - `link` (Soma, C6): retorna a `url` para repassar ao cliente.
+        - `whatsapp` (Facta): dispara a mensagem; retorna `referencia`.
+      operationId: iniciarAutorizacaoBanco
+      parameters:
+        - $ref: '#/components/parameters/AtendimentoId'
+        - $ref: '#/components/parameters/BancoId'
+      responses:
+        '200':
+          description: Autorização disparada (ou erro — verifique `success`).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/IniciarAutorizacaoResponse'
+                  - $ref: '#/components/schemas/ErroResponse'
+              examples:
+                link:
+                  value:
+                    success: true
+                    banco_id: soma
+                    autorizacao:
+                      tipo: link
+                      instrucao: Envie este link ao cliente para autorizar.
+                      url: https://autoriza.hiperban.com.br/a/xyz
+                otp:
+                  value:
+                    success: true
+                    banco_id: bmg
+                    autorizacao:
+                      tipo: otp
+                      instrucao: Informe o código enviado por SMS ao cliente.
+                      reenvio_permitido: true
+                      expira_em: '2026-09-20T18:30:00Z'
+
+  /clt/atendimentos/{atendimento_id}/bancos/{banco_id}/autorizar:
+    post:
+      tags: [Autorização]
+      summary: Concluir autorização (OTP)
+      description: |
+        Envia o código recebido pelo cliente. **Usado apenas para `tipo: otp`** (ex.: BMG).
+        Para `link` e `whatsapp`, o parceiro não chama este endpoint — apenas aguarda
+        e faz polling em `GET .../bancos/{banco_id}`.
+
+        Em caso de sucesso, a resposta já traz a(s) **oferta(s)** liberada(s).
+      operationId: autorizarBanco
+      parameters:
+        - $ref: '#/components/parameters/AtendimentoId'
+        - $ref: '#/components/parameters/BancoId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [codigo]
+              properties:
+                codigo:
+                  type: string
+                  description: Código OTP recebido pelo cliente.
+                  example: '123456'
+      responses:
+        '200':
+          description: Autorização validada e oferta liberada (ou erro — verifique `success`).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/OfertasBancoResponse'
+                  - $ref: '#/components/schemas/ErroResponse'
+              examples:
+                sucesso:
+                  value:
+                    success: true
+                    banco_id: bmg
+                    status_autorizacao: autorizado
+                    ofertas:
+                      - oferta_id: ofr_001
+                        valor_liberado: 5000.00
+                        valor_parcela: 250.00
+                        prazo_meses: 24
+                        taxa_juros_mensal: 1.79
+                        cet_anual: 23.45
+                otp_invalido:
+                  value:
+                    success: false
+                    error_code: OTP_INVALIDO
+                    error: Código incorreto ou expirado.
+
+  /clt/atendimentos/{atendimento_id}/bancos/{banco_id}:
+    get:
+      tags: [Ofertas]
+      summary: Consultar autorização/oferta de um banco
+      description: |
+        Consulta o estado da autorização e, quando disponível, a(s) oferta(s) do banco.
+        Usado como **polling** para `link` e `whatsapp` (autorização assíncrona), até
+        `status_autorizacao` virar `autorizado` e as ofertas aparecerem.
+      operationId: consultarBanco
+      parameters:
+        - $ref: '#/components/parameters/AtendimentoId'
+        - $ref: '#/components/parameters/BancoId'
+      responses:
+        '200':
+          description: Estado atual do banco no atendimento (ou erro — verifique `success`).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/OfertasBancoResponse'
+                  - $ref: '#/components/schemas/ErroResponse'
+              examples:
+                aguardando:
+                  value:
+                    success: true
+                    banco_id: soma
+                    status_autorizacao: aguardando
+                    ofertas: []
+                autorizado:
+                  value:
+                    success: true
+                    banco_id: soma
+                    status_autorizacao: autorizado
+                    ofertas:
+                      - oferta_id: ofr_010
+                        valor_liberado: 3200.00
+                        valor_parcela: 178.00
+                        prazo_meses: 24
+                        taxa_juros_mensal: 1.85
+                        cet_anual: 24.10
+
+  /clt/atendimentos/{atendimento_id}/bancos/{banco_id}/oferta:
+    put:
+      tags: [Ofertas]
+      summary: Editar valor da oferta (opcional)
+      description: |
+        Ajusta o valor solicitado e recalcula a oferta daquele banco. O prazo pode
+        não ser editável (definido pelo banco conforme a margem).
+      operationId: editarOferta
+      parameters:
+        - $ref: '#/components/parameters/AtendimentoId'
+        - $ref: '#/components/parameters/BancoId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [valor_solicitado]
+              properties:
+                valor_solicitado:
+                  type: number
+                  format: double
+                  description: Novo valor solicitado, em reais decimais.
+                  example: 3000.00
+      responses:
+        '200':
+          description: Oferta recalculada (ou erro — verifique `success`).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/OfertasBancoResponse'
+                  - $ref: '#/components/schemas/ErroResponse'
+
+  /clt/atendimentos/{atendimento_id}/propostas:
+    post:
+      tags: [Propostas]
+      summary: Efetivar proposta
+      description: |
+        Cria a proposta a partir de uma oferta escolhida e devolve o link de
+        formalização. Em alguns bancos (ex.: Facta) o link de assinatura só existe
+        aqui, após a proposta criada.
+      operationId: efetivarProposta
+      parameters:
+        - $ref: '#/components/parameters/AtendimentoId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EfetivarPropostaRequest'
+      responses:
+        '200':
+          description: Proposta criada (ou erro — verifique `success`).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/EfetivarPropostaResponse'
+                  - $ref: '#/components/schemas/ErroResponse'
+              examples:
+                sucesso:
+                  value:
+                    success: true
+                    proposta_id: prop_x9y8z7
+                    status: AGUARDANDO_ASSINATURA
+                    link_formalizacao: https://<dominio-do-banco>/formalizacao/xxxx
+
+  /clt/propostas/{proposta_id}/status:
+    get:
+      tags: [Propostas]
+      summary: Consultar status da proposta
+      description: |
+        Retorna o status canônico atual e o histórico. A Hiperban mantém o status
+        atualizado internamente; o parceiro acompanha por **polling** deste endpoint.
+      operationId: consultarStatusProposta
+      parameters:
+        - name: proposta_id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: prop_x9y8z7
+      responses:
+        '200':
+          description: Status atual da proposta (ou erro — verifique `success`).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/StatusPropostaResponse'
+                  - $ref: '#/components/schemas/ErroResponse'
+              examples:
+                sucesso:
+                  value:
+                    success: true
+                    proposta_id: prop_x9y8z7
+                    status: EM_ANALISE
+                    status_descricao: Proposta em análise pelo banco.
+                    atualizado_em: '2026-09-20T14:30:00Z'
+                    historico:
+                      - status: AGUARDANDO_ASSINATURA
+                        em: '2026-09-20T10:00:00Z'
+                      - status: EM_ANALISE
+                        em: '2026-09-20T14:30:00Z'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: http
+      scheme: bearer
+      description: |
+        Envie sua API Key no header `Authorization: Bearer {api_key}`.
+        Chaves de homologação começam com `hb_test_` e as de produção com `hb_live_`.
+        A chave vive apenas no back-end do parceiro e pode ser revogada/regerada pela Hiperban.
+
+  parameters:
+    AtendimentoId:
+      name: atendimento_id
+      in: path
+      required: true
+      description: Identificador do atendimento. Não expira.
+      schema:
+        type: string
+      example: atd_xyz
+    BancoId:
+      name: banco_id
+      in: path
+      required: true
+      description: Identificador do banco, conforme retornado na lista de bancos.
+      schema:
+        type: string
+      example: bmg
+
+  schemas:
+    Cliente:
+      type: object
+      required: [cpf, nome, data_nascimento, telefone]
+      properties:
+        cpf:
+          type: string
+          description: CPF do cliente, apenas dígitos (sem pontuação).
+          example: '12345678900'
+        nome:
+          type: string
+          example: Fulano de Tal
+        data_nascimento:
+          type: string
+          format: date
+          description: Data de nascimento no formato ISO 8601 (YYYY-MM-DD).
+          example: '1985-03-15'
+        telefone:
+          type: string
+          description: Telefone com DDD, apenas dígitos.
+          example: '11987654321'
+        email:
+          type: string
+          format: email
+          example: fulano@email.com
+
+    Endereco:
+      type: object
+      properties:
+        cep:
+          type: string
+          description: CEP, apenas dígitos.
+          example: '01001000'
+        numero:
+          type: string
+          example: '100'
+        complemento:
+          type: string
+          example: apto 5
+
+    DadosBancarios:
+      type: object
+      properties:
+        banco:
+          type: string
+          description: Código COMPE do banco.
+          example: '001'
+        agencia:
+          type: string
+          example: '1234'
+        conta:
+          type: string
+          example: '56789'
+        tipo:
+          type: string
+          enum: [corrente, poupanca]
+          example: corrente
+
+    Autorizacao:
+      type: object
+      description: |
+        Etapa de autorização do cliente, polimórfica por banco. O campo `tipo` é o
+        discriminador — o parceiro trata cada tipo, com um caso `default` para tipos
+        futuros/desconhecidos.
+      required: [tipo, instrucao]
+      properties:
+        necessaria:
+          type: boolean
+          example: true
+        tipo:
+          type: string
+          description: |
+            Mecanismo de autorização. Trate valores desconhecidos como "aguardando"
+            (bancos futuros podem trazer novos tipos).
+          enum: [otp, link, whatsapp, nenhuma]
+        instrucao:
+          type: string
+          description: Texto legível para o parceiro exibir ao operador/cliente.
+          example: Informe o código enviado por SMS ao cliente.
+        url:
+          type: string
+          description: Presente quando `tipo=link` (após iniciar-autorizacao).
+          example: https://autoriza.hiperban.com.br/a/xyz
+        referencia:
+          type: string
+          description: Presente quando `tipo=whatsapp` (após iniciar-autorizacao).
+          example: a1b2c3d4e5f6g7h8
+        reenvio_permitido:
+          type: boolean
+          description: Presente quando `tipo=otp`. Indica se o código pode ser reenviado.
+        expira_em:
+          type: string
+          format: date-time
+          description: |
+            Presente apenas quando a autorização expira por tempo (ex.: BMG/`otp`, ~30 min).
+            Ausente para `link`/`whatsapp`, que valem até o cliente agir.
+      discriminator:
+        propertyName: tipo
+
+    BancoDisponivel:
+      type: object
+      properties:
+        banco_id:
+          type: string
+          example: bmg
+        nome:
+          type: string
+          example: BMG
+        autorizacao:
+          $ref: '#/components/schemas/Autorizacao'
+
+    Oferta:
+      type: object
+      properties:
+        oferta_id:
+          type: string
+          example: ofr_001
+        valor_liberado:
+          type: number
+          format: double
+          description: Valor líquido liberado, em reais decimais.
+          example: 5000.00
+        valor_parcela:
+          type: number
+          format: double
+          description: Valor da parcela, em reais decimais.
+          example: 250.00
+        prazo_meses:
+          type: integer
+          example: 24
+        taxa_juros_mensal:
+          type: number
+          format: double
+          description: Taxa de juros mensal, em percentual.
+          example: 1.79
+        cet_anual:
+          type: number
+          format: double
+          description: Custo Efetivo Total anual, em percentual.
+          example: 23.45
+
+    IniciarAtendimentoRequest:
+      type: object
+      required: [cliente]
+      properties:
+        cliente:
+          $ref: '#/components/schemas/Cliente'
+
+    IniciarAtendimentoResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        atendimento_id:
+          type: string
+          example: atd_xyz
+        bancos:
+          type: array
+          items:
+            $ref: '#/components/schemas/BancoDisponivel'
+
+    IniciarAutorizacaoResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        banco_id:
+          type: string
+          example: soma
+        autorizacao:
+          $ref: '#/components/schemas/Autorizacao'
+
+    OfertasBancoResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        banco_id:
+          type: string
+          example: bmg
+        status_autorizacao:
+          type: string
+          enum: [aguardando, autorizado, recusado, expirado]
+          example: autorizado
+        ofertas:
+          type: array
+          items:
+            $ref: '#/components/schemas/Oferta'
+
+    EfetivarPropostaRequest:
+      type: object
+      required: [banco_id, oferta_id, cliente]
+      properties:
+        banco_id:
+          type: string
+          example: bmg
+        oferta_id:
+          type: string
+          example: ofr_001
+        cliente:
+          type: object
+          properties:
+            endereco:
+              $ref: '#/components/schemas/Endereco'
+            dados_bancarios:
+              $ref: '#/components/schemas/DadosBancarios'
+
+    EfetivarPropostaResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        proposta_id:
+          type: string
+          example: prop_x9y8z7
+        status:
+          $ref: '#/components/schemas/StatusProposta'
+        link_formalizacao:
+          type: string
+          description: URL de formalização/assinatura gerada pelo BANCO EMISSOR e repassada ao cliente como está. O domínio varia conforme o banco; a Hiperban não mascara esse link.
+          example: https://<dominio-do-banco>/formalizacao/xxxx
+
+    StatusProposta:
+      type: string
+      description: Status canônico da proposta (denominador comum entre bancos).
+      enum:
+        - AGUARDANDO_AUTORIZACAO
+        - AGUARDANDO_ASSINATURA
+        - EM_ANALISE
+        - APROVADA
+        - PAGA
+        - RECUSADA
+        - CANCELADA
+
+    StatusPropostaResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: true
+        proposta_id:
+          type: string
+          example: prop_x9y8z7
+        status:
+          $ref: '#/components/schemas/StatusProposta'
+        status_descricao:
+          type: string
+          example: Proposta em análise pelo banco.
+        atualizado_em:
+          type: string
+          format: date-time
+          example: '2026-09-20T14:30:00Z'
+        historico:
+          type: array
+          items:
+            type: object
+            properties:
+              status:
+                $ref: '#/components/schemas/StatusProposta'
+              em:
+                type: string
+                format: date-time
+
+    ErroResponse:
+      type: object
+      description: |
+        Resposta de erro. Lembre-se: o status HTTP é sempre 200 — distinga pelo campo
+        `success: false`.
+      properties:
+        success:
+          type: boolean
+          example: false
+        error_code:
+          type: string
+          enum:
+            - NAO_AUTORIZADO
+            - CLIENTE_INVALIDO
+            - SEM_OFERTA
+            - OTP_INVALIDO
+            - AUTORIZACAO_PENDENTE
+            - AUTORIZACAO_EXPIRADA
+            - ATENDIMENTO_EXPIRADO
+            - ERRO_BANCO
+            - ERRO_INTERNO
+          example: SEM_OFERTA
+        error:
+          type: string
+          description: Mensagem legível.
+          example: Banco sem margem disponível para o cliente.

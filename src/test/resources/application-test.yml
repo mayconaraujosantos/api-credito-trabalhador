@@ -12,3 +12,5 @@ spring:
       ddl-auto: validate
   flyway:
     clean-disabled: true
+hiperban:
+  api-key: hb_test_local

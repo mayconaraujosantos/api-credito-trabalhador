@@ -15,7 +15,7 @@ Projeto de estudo/portfólio com arquitetura limpa, regras financeiras reais (Ta
 | Build | Gradle 9 (Wrapper) |
 | Contrato de API | OpenAPI 3.0.3 (design-first) + OpenAPI Generator (plugin Gradle) |
 | Segurança | Spring Security 7 — OAuth2 Resource Server (JWT) + Lambda DSL |
-| Persistência | Spring Data JPA + PostgreSQL (H2 em memória por padrão) + Flyway |
+| Persistência | Spring Data JPA + PostgreSQL (H2 em memória nos testes) + Flyway |
 | Resiliência/Integração | Declarative HTTP Clients (`@HttpExchange`) |
 | Observabilidade | Spring Boot Actuator |
 
@@ -32,12 +32,12 @@ sdk env           # ativa a JDK 21 na sessão atual
 ## Como executar
 
 ```bash
-# Ambiente padrão (H2 em memória, banco zerado a cada start)
+# Ambiente padrão (PostgreSQL local; ajuste DB_* se necessário)
 ./gradlew bootRun
 
-# Ambiente com PostgreSQL
-DB_HOST=localhost DB_NAME=consig DB_USER=consig DB_PASSWORD=consig \
-  ./gradlew bootRun --args='--spring.profiles.active=prod'
+# Outro banco/host (ex.: PostgreSQL em outra máquina)
+DB_HOST=192.168.1.10 DB_NAME=consig DB_USER=consig DB_PASSWORD=consig \
+  ./gradlew bootRun
 ```
 
 Aplicação sobe em `http://localhost:8080`; health check em `/actuator/health`.
@@ -78,7 +78,8 @@ com.estudo.consignado
         │   └── mapper/            # DTO gerado <-> modelo de domínio
         └── out/                   # adapters de saída
             ├── persistence/       # JPA: entidades, Spring Data repositories, mappers
-            └── integration/       # @HttpExchange clients (eSocial/Caixa fictícios)
+            └── integration/       # clientes @HttpExchange (Hiperban, eSocial/Caixa fictícios)
+                └── hiperban/      # ACL: client + mapper + adapter da API de Consignado CLT
 ```
 
 Regras do projeto:
@@ -92,6 +93,7 @@ Regras do projeto:
 ```text
 src/test/java/com/estudo/consignado
 ├── HexagonalArchitectureTest.java          # ArchUnit: quebra de regra = build vermelho
+├── support/                                # fakes das portas de saída (ex.: FakeHiperbanPort)
 ├── domain/{model,service,exception}/       # unitários, JUnit puro (sem Spring)
 ├── application/service/                    # unitários com fakes das portas de saída
 └── infrastructure/
@@ -171,6 +173,57 @@ class ContratosController implements ContratosApi {
 ```
 
 > ⚠️ O plugin ainda usa APIs do Gradle marcadas como deprecated: o build emite o aviso *"incompatible with Gradle 10"*. O wrapper está fixado em Gradle 9.9.3, então não há impacto hoje.
+
+## Integração com a Hiperban (Consignado CLT)
+
+A [API Pública de Consignado CLT da Hiperban](https://hiperban.com.br/docs/clt) é consumida como
+**adapter de saída**. O contrato do parceiro fica isolado em
+`infrastructure/adapter/out/integration/hiperban` e o domínio só conhece tipos próprios:
+
+```text
+IniciarAtendimentoUseCase (application/port/in)
+        │
+        ▼
+HiperbanPort (application/port/out)          ← contrato em tipos do domínio
+        ▲
+        │ implementa
+HiperbanAdapter (adapter/out/integration)     ← client + mapper (ACL)
+        │
+        ▼
+POST /clt/atendimentos (HTTPS)
+```
+
+A spec do parceiro (`v1.1 · set/2026`) é versionada em
+`src/main/resources/openapi/hiperban-clt-v1.1.yaml`. O client é escrito à mão com
+`@HttpExchange` porque o `200` do contrato é um `oneOf` **sem discriminador**, o que não gera
+um client desserializável no OpenAPI Generator.
+
+Variáveis de ambiente:
+
+| Variável | Descrição | Padrão |
+| :--- | :--- | :--- |
+| `HIPERBAN_BASE_URL` | URL base da API | sandbox público da Hiperban |
+| `HIPERBAN_API_KEY` | API key `hb_test_...` / `hb_live_...` | vazio (só para subir o contexto local) |
+
+> A API key é usada apenas no backend (`Authorization: Bearer ...`), nunca no front nem no git.
+
+Armadilhas do contrato já cobertas por teste:
+
+- **HTTP 200 sempre** — o adapter decide por `success`: `false` vira `IntegracaoRecusadaException`
+  (negócio, preservando `error_code`); timeout/4xx/5xx vira `IntegracaoIndisponivelException` (técnica).
+- **Tipos de autorização novos** — `TipoAutorizacao` é `sealed` com `Desconhecido`; um banco novo
+  com `tipo` inédito não quebra o fluxo.
+- **IDs são strings** (`atd_xyz`, `bmg`) — encapsulados em `AtendimentoId` / `BancoId`.
+- **`double` nos valores** — regra do projeto: valores monetários usam `BigDecimal` no domínio.
+  Ao implementar a slice de ofertas, o mapper do adapter converte `double` → `BigDecimal`.
+- **Cliente HTTP** — `HttpClient` configurado em HTTP/1.1 e com timeouts de conexão/leitura.
+
+Testes da integração:
+
+- `IniciarAtendimentoServiceTest` — caso de uso com `FakeHiperbanPort`, sem Spring/HTTP.
+- `HiperbanAdapterTest` — `@WireMockTest` cobrindo sucesso, `success:false` e erro HTTP.
+- `HiperbanSandboxIT` — contrato real no sandbox; roda só com `HIPERBAN_API_KEY=hb_test_...`
+  (tag `sandbox`, fora do CI padrão).
 
 ## Git Flow
 
