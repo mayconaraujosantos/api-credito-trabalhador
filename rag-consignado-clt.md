@@ -122,6 +122,14 @@ O ciclo de vida de uma solicitação segue estritamente a ordem:
 - **Hashing de Senhas:** Preferir `Argon2Password4jPasswordEncoder` ou `BCryptPasswordEncoder` (suporte nativo a Password4j no Spring Security 7).
 - **Segurança por Método:** Habilitar `@EnableMethodSecurity` para validar com `@PreAuthorize("#cpf == authentication.name")` se o trabalhador está consultando apenas a própria margem.
 
+### 5.3. Segurança Implementada (JWT HS256)
+- **Token:** `POST /api/v1/auth/token` autentica via `AuthenticationManager` + `DaoAuthenticationProvider` e emite um JWT HS256 com `iss`, `sub`, `roles` e `exp`.
+- **Verificação:** `oauth2ResourceServer().jwt(...)` valida assinatura, `issuer` e expiração; o claim `roles` vira autoridades `ROLE_*` via `JwtAuthenticationConverter`.
+- **Beans:** `JwtConfig` define `JwtEncoder`/`JwtDecoder` com a mesma chave de `JwtProperties` (`security.jwt.secret`, mínimo 32 bytes), `PasswordEncoder` (BCrypt) e `UserDetailsService` em memória (`security.usuario.*`).
+- **Erros:** `authenticationEntryPoint` e `accessDeniedHandler` são aplicados tanto em `exceptionHandling` quanto no `oauth2ResourceServer` — necessário porque o `BearerTokenAuthenticationFilter` trata token inválido pela sua própria cadeia. Respostas `401`/`403` em `application/problem+json`.
+- **Produção:** `JWT_SECRET` é obrigatório; `application.yml` traz apenas um valor de desenvolvimento.
+
+
 ---
 
 ## 6. Estrutura de Pacotes (Arquitetura Hexagonal)

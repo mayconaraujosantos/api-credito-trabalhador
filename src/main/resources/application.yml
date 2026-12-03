@@ -33,6 +33,18 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
+# JWT stateless (HS256). Em produção defina JWT_SECRET com >= 32 bytes.
+# A credencial abaixo é apenas de desenvolvimento; troque por um UserDetailsService real.
+security:
+  jwt:
+    secret: ${JWT_SECRET:dev-only-secret-change-me-0123456789abcdef}
+    issuer: ${JWT_ISSUER:https://api-consig-clt.local}
+    ttl: ${JWT_TTL:PT1H}
+  usuario:
+    username: ${APP_USERNAME:12345678901}
+    password: ${APP_PASSWORD:senha123}
+    roles: ${APP_ROLES:TRABALHADOR}
+
 server:
   port: 8080
   shutdown: graceful

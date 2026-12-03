@@ -44,6 +44,34 @@ DB_HOST=192.168.1.10 DB_NAME=consignado_db DB_USER=admin DB_PASSWORD=admin123 \
 Aplicação sobe em `http://localhost:8080`; health check em `/actuator/health`.
 Swagger UI em `http://localhost:8080/swagger-ui.html` (contrato em `/v3/api-docs`).
 
+### Autenticação (JWT)
+
+Os endpoints de negócio exigem `Authorization: Bearer <token>`. Para obter o token:
+
+```bash
+curl -s -X POST http://localhost:8080/api/v1/auth/token \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"12345678901","password":"senha123"}'
+```
+
+A credencial padrão é apenas de desenvolvimento (`APP_USERNAME` / `APP_PASSWORD`) e ainda não há
+persistência de usuários. O segredo HS256 vem de `JWT_SECRET` (mínimo de 32 bytes); em produção
+ele é obrigatório (`application-prod.yml`). O issuer é `JWT_ISSUER` e o tempo de vida `JWT_TTL`.
+
+O `SecurityConfig` aplica as regras:
+
+| Rota | Acesso |
+| :--- | :--- |
+| `POST /api/v1/auth/token` | público |
+| `/swagger-ui/**`, `/v3/api-docs/**`, `/openapi/**` | público |
+| `/actuator/health/**`, `/actuator/info` | público |
+| `/api/v1/atendimentos/**` | `ROLE_TRABALHADOR` |
+| `/api/v1/folha/**` | `ROLE_SISTEMA_FOLHA` |
+| demais rotas | autenticado |
+
+Sem token ou com token inválido a resposta é `401`; com token sem a role exigida, `403` — ambos em
+`application/problem+json` (RFC 9457).
+
 ### Build e testes
 
 ```bash

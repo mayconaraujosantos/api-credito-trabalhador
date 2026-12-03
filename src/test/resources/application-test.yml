@@ -14,3 +14,12 @@ spring:
     clean-disabled: true
 hiperban:
   api-key: hb_test_local
+security:
+  jwt:
+    secret: segredo-de-teste-com-mais-de-32-caracteres-ok
+    issuer: https://api-consig-clt.local
+    ttl: PT1H
+  usuario:
+    username: 12345678901
+    password: senha-teste
+    roles: TRABALHADOR

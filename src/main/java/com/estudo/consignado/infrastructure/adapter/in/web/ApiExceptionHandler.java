@@ -5,6 +5,7 @@ import com.estudo.consignado.domain.exception.IntegracaoRecusadaException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -61,6 +62,14 @@ public class ApiExceptionHandler {
 				HttpStatus.BAD_GATEWAY,
 				"Não foi possível concluir a operação junto ao banco parceiro.");
 		problem.setTitle("Integração indisponível");
+		return problem;
+	}
+
+	@ExceptionHandler(AuthenticationException.class)
+	ProblemDetail credenciaisInvalidas(AuthenticationException ex) {
+		ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+				HttpStatus.UNAUTHORIZED, "Usuário ou senha inválidos.");
+		problem.setTitle("Não autorizado");
 		return problem;
 	}
 

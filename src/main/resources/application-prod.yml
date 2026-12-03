@@ -18,6 +18,11 @@ logging:
   level:
     com.estudo.consignado: INFO
 
+# Em produção o segredo é obrigatório e vem exclusivamente do ambiente.
+security:
+  jwt:
+    secret: ${JWT_SECRET}
+
 # Documentação interativa desligada em produção (contrato continua disponível via deploy controlado).
 springdoc:
   api-docs:
