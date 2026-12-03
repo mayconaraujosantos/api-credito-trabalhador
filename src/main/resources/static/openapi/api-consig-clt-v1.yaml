@@ -57,6 +57,78 @@ paths:
         '502':
           $ref: '#/components/responses/IntegracaoIndisponivel'
 
+  /atendimentos/{atendimentoId}/bancos/{bancoId}/autorizacao:
+    post:
+      tags: [atendimentos]
+      operationId: iniciarAutorizacao
+      summary: Inicia a autorização do cliente em um banco
+      parameters:
+        - $ref: '#/components/parameters/AtendimentoId'
+        - $ref: '#/components/parameters/BancoId'
+      responses:
+        '200':
+          description: Autorização iniciada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutorizacaoResponse'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '422':
+          $ref: '#/components/responses/RegraDeNegocioViolada'
+        '502':
+          $ref: '#/components/responses/IntegracaoIndisponivel'
+
+  /atendimentos/{atendimentoId}/bancos/{bancoId}/autorizar:
+    post:
+      tags: [atendimentos]
+      operationId: autorizarBanco
+      summary: Confirma a autorização do banco com o código OTP
+      parameters:
+        - $ref: '#/components/parameters/AtendimentoId'
+        - $ref: '#/components/parameters/BancoId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutorizarRequest'
+      responses:
+        '200':
+          description: Autorização confirmada e ofertas liberadas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfertasBancoResponse'
+        '400':
+          $ref: '#/components/responses/RequisicaoInvalida'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '422':
+          $ref: '#/components/responses/RegraDeNegocioViolada'
+        '502':
+          $ref: '#/components/responses/IntegracaoIndisponivel'
+
+  /atendimentos/{atendimentoId}/bancos/{bancoId}/ofertas:
+    get:
+      tags: [atendimentos]
+      operationId: consultarOfertas
+      summary: Consulta o status da autorização e as ofertas liberadas (polling)
+      parameters:
+        - $ref: '#/components/parameters/AtendimentoId'
+        - $ref: '#/components/parameters/BancoId'
+      responses:
+        '200':
+          description: Estado atual da autorização e ofertas do banco
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfertasBancoResponse'
+        '404':
+          $ref: '#/components/responses/NaoEncontrado'
+        '502':
+          $ref: '#/components/responses/IntegracaoIndisponivel'
+
   /auth/token:
     post:
       tags: [auth]
@@ -238,6 +310,24 @@ components:
         type: string
         format: uuid
 
+    AtendimentoId:
+      name: atendimentoId
+      in: path
+      required: true
+      description: 'Identificador do atendimento no parceiro (ex.: atd_xyz)'
+      schema:
+        type: string
+        example: 'atd_xyz'
+
+    BancoId:
+      name: bancoId
+      in: path
+      required: true
+      description: 'Identificador do banco no parceiro (ex.: bmg)'
+      schema:
+        type: string
+        example: 'bmg'
+
   responses:
     RequisicaoInvalida:
       description: Payload inválido
@@ -353,6 +443,56 @@ components:
         expiraEm:
           type: string
           format: date-time
+          nullable: true
+
+    AutorizarRequest:
+      type: object
+      required: [codigoOtp]
+      properties:
+        codigoOtp:
+          type: string
+          pattern: '^\d{6}$'
+          example: '123456'
+
+    OfertasBancoResponse:
+      type: object
+      required: [bancoId, status, ofertas]
+      properties:
+        bancoId:
+          type: string
+          example: 'bmg'
+        status:
+          type: string
+          enum: [AGUARDANDO, AUTORIZADO, RECUSADO, EXPIRADO, DESCONHECIDO]
+        ofertas:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfertaResponse'
+
+    OfertaResponse:
+      type: object
+      required: [ofertaId, valorLiberado, valorParcela, prazoMeses, taxaJurosMensal]
+      properties:
+        ofertaId:
+          type: string
+          example: 'ofr_001'
+        valorLiberado:
+          type: number
+          multipleOf: 0.01
+          minimum: 0
+        valorParcela:
+          type: number
+          multipleOf: 0.01
+          minimum: 0
+        prazoMeses:
+          type: integer
+          minimum: 1
+        taxaJurosMensal:
+          type: number
+          minimum: 0
+        cetAnual:
+          type: number
+          minimum: 0
           nullable: true
 
     TokenRequest:

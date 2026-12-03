@@ -80,6 +80,9 @@ O ciclo de vida de uma solicitação segue estritamente a ordem:
 | Método | Endpoint | Role / Permissão | Descrição |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/atendimentos` | `ROLE_TRABALHADOR` | Inicia o atendimento no parceiro e lista os bancos disponíveis para autorização. |
+| `POST` | `/atendimentos/{atendimentoId}/bancos/{bancoId}/autorizacao` | `ROLE_TRABALHADOR` | Inicia a autorização do cliente no banco (OTP/link/WhatsApp). |
+| `POST` | `/atendimentos/{atendimentoId}/bancos/{bancoId}/autorizar` | `ROLE_TRABALHADOR` | Confirma a autorização com o código OTP e libera as ofertas. |
+| `GET` | `/atendimentos/{atendimentoId}/bancos/{bancoId}/ofertas` | `ROLE_TRABALHADOR` | Consulta o status da autorização e as ofertas (polling). |
 | `POST` | `/auth/token` | `PUBLIC` | Autentica usuário/cliente e retorna JWT. |
 | `POST` | `/trabalhadores/{cpf}/consentimento` | `ROLE_TRABALHADOR` | Registra autorização para consulta de margem. |
 | `GET` | `/trabalhadores/{cpf}/margem` | `ROLE_TRABALHADOR`, `ROLE_ANALISTA` | Retorna salário líquido, margem total (35%) e disponível. |
@@ -165,10 +168,12 @@ para tipos novos), `StatusAutorizacao` e `Oferta`. Valores monetários usam `Big
 backend via `HIPERBAN_API_KEY`.
 
 **Adapter de entrada (web):** `AtendimentosController` implementa a interface `AtendimentosApi`
-gerada a partir do contrato e expõe `POST /api/v1/atendimentos`. O `AtendimentoWebMapper` converte
-DTO↔domínio e o `ApiExceptionHandler` traduz erros para RFC 9457 (`application/problem+json`):
-`422` para recusa de negócio, `502` para indisponibilidade do parceiro e `400` para payload
-inválido. O prefixo `/api/v1` é aplicado aos controllers em `WebConfig` (sem afetar Swagger/Actuator).
+gerada a partir do contrato e expõe o fluxo completo sob `/api/v1/atendimentos`: criação do
+atendimento, início da autorização, confirmação por OTP e polling de ofertas. O
+`AtendimentoWebMapper` converte DTO↔domínio e o `ApiExceptionHandler` traduz erros para RFC 9457
+(`application/problem+json`): `422` para recusa de negócio, `502` para indisponibilidade do parceiro
+e `400` para payload inválido. O prefixo `/api/v1` é aplicado aos controllers em `WebConfig` (sem
+afetar Swagger/Actuator).
 
 **Testes** espelham a mesma árvore em `src/test/java`: `domain/` e `application/` com testes
 unitários (sem Spring) e fakes das portas, `infrastructure/` com slice tests e `@SpringBootTest`.

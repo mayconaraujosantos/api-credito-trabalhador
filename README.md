@@ -205,9 +205,16 @@ class ContratosController implements ContratosApi {
 }
 ```
 
-O primeiro adapter de entrada implementado é o `AtendimentosController`
-(`POST /api/v1/atendimentos`). Ele converte o DTO gerado em `DadosCliente`, chama o caso de uso
-`IniciarAtendimentoUseCase` e devolve o atendimento com os bancos e seus tipos de autorização.
+O adapter de entrada do fluxo Hiperban é o `AtendimentosController`, que cobre:
+
+| Método | Endpoint | Descrição |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/atendimentos` | inicia o atendimento e lista os bancos |
+| `POST` | `/api/v1/atendimentos/{atendimentoId}/bancos/{bancoId}/autorizacao` | inicia a autorização (OTP/link/WhatsApp) |
+| `POST` | `/api/v1/atendimentos/{atendimentoId}/bancos/{bancoId}/autorizar` | confirma o OTP e libera as ofertas |
+| `GET` | `/api/v1/atendimentos/{atendimentoId}/bancos/{bancoId}/ofertas` | polling do status e das ofertas |
+
+Ele converte os DTOs gerados em tipos do domínio, chama os casos de uso e devolve o resultado.
 As exceções de negócio/integração são traduzidas para RFC 9457 (`application/problem+json`) pelo
 `ApiExceptionHandler`:
 
@@ -217,8 +224,8 @@ As exceções de negócio/integração são traduzidas para RFC 9457 (`applicati
 | `IntegracaoIndisponivelException` | `502` | timeout, 4xx/5xx ou resposta fora do contrato |
 | validação/`IllegalArgumentException` | `400` | payload inválido |
 
-Teste: `AtendimentosControllerTest` (`@WebMvcTest`) cobre mapeamento DTO↔domínio, validação e os
-três erros acima.
+Teste: `AtendimentosControllerTest` (`@WebMvcTest`) cobre mapeamento DTO↔domínio, validação,
+polling e os três erros acima.
 
 > ⚠️ O plugin ainda usa APIs do Gradle marcadas como deprecated: o build emite o aviso *"incompatible with Gradle 10"*. O wrapper está fixado em Gradle 9.9.3, então não há impacto hoje.
 
