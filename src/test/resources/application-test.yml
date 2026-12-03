@@ -1,6 +1,12 @@
 # Perfil exclusivo dos testes: isola a suíte de variáveis do ambiente local
-# (ex.: SPRING_PROFILES_ACTIVE=prod no shell) e usa o H2 em memória.
+# (ex.: SPRING_PROFILES_ACTIVE=prod no shell) e força H2 em memória,
+# independentemente do banco configurado no application.yml.
 spring:
+  datasource:
+    url: jdbc:h2:mem:consig-test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
   jpa:
     hibernate:
       ddl-auto: validate
