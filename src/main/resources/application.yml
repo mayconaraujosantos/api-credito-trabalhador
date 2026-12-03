@@ -51,6 +51,12 @@ logging:
   pattern:
     correlation: "[%X{traceId:-}] "
 
+# Swagger UI publica o contrato design-first carregado de
+# src/main/resources/static/openapi/api-consig-clt-v1.yaml (OpenApiConfig).
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
 # API Pública de Consignado CLT da Hiperban (adapter de saída).
 # A API key fica só no backend: injete via secret/secret manager.
 hiperban:

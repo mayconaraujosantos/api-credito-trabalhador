@@ -18,6 +18,7 @@ Projeto de estudo/portfólio com arquitetura limpa, regras financeiras reais (Ta
 | Persistência | Spring Data JPA + PostgreSQL (H2 em memória nos testes) + Flyway |
 | Resiliência/Integração | Declarative HTTP Clients (`@HttpExchange`) |
 | Observabilidade | Spring Boot Actuator |
+| Documentação | Swagger UI (springdoc-openapi 3) sobre o contrato design-first |
 
 ## Requisitos
 
@@ -41,6 +42,7 @@ DB_HOST=192.168.1.10 DB_NAME=consig DB_USER=consig DB_PASSWORD=consig \
 ```
 
 Aplicação sobe em `http://localhost:8080`; health check em `/actuator/health`.
+Swagger UI em `http://localhost:8080/swagger-ui.html` (contrato em `/v3/api-docs`).
 
 ### Build e testes
 
@@ -114,7 +116,12 @@ Migrações versionadas ficam em `src/main/resources/db/migration` (Flyway).
 
 ## Contrato da API (design-first)
 
-A spec [`src/main/resources/openapi/api-consig-clt-v1.yaml`](./src/main/resources/openapi/api-consig-clt-v1.yaml) é a fonte de verdade do contrato (OpenAPI 3.0.3). Interfaces de controller e DTOs são **gerados no build** — não edite nada em `build/generated/openapi`.
+A spec [`src/main/resources/static/openapi/api-consig-clt-v1.yaml`](./src/main/resources/static/openapi/api-consig-clt-v1.yaml) é a fonte de verdade do contrato (OpenAPI 3.0.3). Interfaces de controller e DTOs são **gerados no build** — não edite nada em `build/generated/openapi`.
+
+O **Swagger UI** (`/swagger-ui.html`) e o `/v3/api-docs` publicam exatamente esse YAML: o
+`OpenApiConfig` carrega a spec e a registra como bean `OpenAPI`, em vez de deixar o springdoc
+gerar um documento (vazio, enquanto não há controllers) a partir de anotações. Em produção a
+documentação fica desligada (`springdoc.swagger-ui.enabled=false`).
 
 ### `openapi-generator-maven-plugin` → Gradle
 
@@ -137,7 +144,7 @@ Configuração usada neste projeto (`build.gradle`):
 openApiGenerate {
     generatorName = 'spring'
     library = 'spring-boot'
-    inputSpec = file('src/main/resources/openapi/api-consig-clt-v1.yaml').path
+    inputSpec = file('src/main/resources/static/openapi/api-consig-clt-v1.yaml').path
     outputDir = layout.buildDirectory.dir('generated/openapi').get().asFile.path
     apiPackage = 'com.estudo.consignado.infrastructure.adapter.in.web.openapi'
     modelPackage = 'com.estudo.consignado.infrastructure.adapter.in.web.openapi.model'

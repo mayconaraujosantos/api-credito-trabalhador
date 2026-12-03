@@ -17,3 +17,10 @@ spring:
 logging:
   level:
     com.estudo.consignado: INFO
+
+# Documentação interativa desligada em produção (contrato continua disponível via deploy controlado).
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
