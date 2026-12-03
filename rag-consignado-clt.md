@@ -125,7 +125,9 @@ O ciclo de vida de uma solicitação segue estritamente a ordem:
 ### 5.3. Segurança Implementada (JWT HS256)
 - **Token:** `POST /api/v1/auth/token` autentica via `AuthenticationManager` + `DaoAuthenticationProvider` e emite um JWT HS256 com `iss`, `sub`, `roles` e `exp`.
 - **Verificação:** `oauth2ResourceServer().jwt(...)` valida assinatura, `issuer` e expiração; o claim `roles` vira autoridades `ROLE_*` via `JwtAuthenticationConverter`.
-- **Beans:** `JwtConfig` define `JwtEncoder`/`JwtDecoder` com a mesma chave de `JwtProperties` (`security.jwt.secret`, mínimo 32 bytes), `PasswordEncoder` (BCrypt) e `UserDetailsService` em memória (`security.usuario.*`).
+- **Beans:** `JwtConfig` define `JwtEncoder`/`JwtDecoder` com a mesma chave de `JwtProperties` (`security.jwt.secret`, mínimo 32 bytes) e `PasswordEncoder` (BCrypt).
+- **Usuários persistidos:** a tabela `usuarios` (migration `V2`) guarda a senha em hash BCrypt e as roles. `UsuarioDetailsService` (Spring Security) lê o cadastro pela porta `UsuarioRepositoryPort`, implementada por `UsuarioPersistenceAdapter`/`UsuarioJpaRepository` em `infrastructure/adapter/out/persistence/usuario`. O domínio `Usuario` é Java puro.
+- **Seed dev/teste:** `UsuarioSeedConfig` (`@Profile("!prod")`) cria a credencial inicial de `security.usuario.*` se ela não existir, hasheando a senha. Em produção não roda.
 - **Erros:** `authenticationEntryPoint` e `accessDeniedHandler` são aplicados tanto em `exceptionHandling` quanto no `oauth2ResourceServer` — necessário porque o `BearerTokenAuthenticationFilter` trata token inválido pela sua própria cadeia. Respostas `401`/`403` em `application/problem+json`.
 - **Produção:** `JWT_SECRET` é obrigatório; `application.yml` traz apenas um valor de desenvolvimento.
 

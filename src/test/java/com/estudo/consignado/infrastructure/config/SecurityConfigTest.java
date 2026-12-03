@@ -1,6 +1,7 @@
 package com.estudo.consignado.infrastructure.config;
 
 import com.estudo.consignado.application.port.in.ConsultarOfertasUseCase;
+import com.estudo.consignado.application.port.out.UsuarioRepositoryPort;
 import com.estudo.consignado.domain.model.BancoId;
 import com.estudo.consignado.domain.model.OfertasBanco;
 import com.estudo.consignado.domain.model.StatusAutorizacao;
@@ -18,6 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -43,8 +45,22 @@ class SecurityConfigTest {
 	@Autowired
 	private MockMvc mvc;
 
+	@Autowired
+	private UsuarioRepositoryPort usuarios;
+
 	@MockitoBean
 	private ConsultarOfertasUseCase consultarOfertas;
+
+	@Test
+	@DisplayName("usuário de teste é semeado no banco com a senha em hash BCrypt")
+	void usuarioSemeadoNoBanco() {
+		var usuario = usuarios.buscarPorUsername(USUARIO).orElseThrow();
+
+		assertThat(usuario.senhaHash()).startsWith("$2");
+		assertThat(usuario.senhaHash()).isNotEqualTo(SENHA);
+		assertThat(usuario.roles()).contains("TRABALHADOR");
+		assertThat(usuario.ativo()).isTrue();
+	}
 
 	@Test
 	@DisplayName("endpoint protegido sem token devolve 401 em application/problem+json")

@@ -54,9 +54,15 @@ curl -s -X POST http://localhost:8080/api/v1/auth/token \
   -d '{"username":"12345678901","password":"senha123"}'
 ```
 
-A credencial padrão é apenas de desenvolvimento (`APP_USERNAME` / `APP_PASSWORD`) e ainda não há
-persistência de usuários. O segredo HS256 vem de `JWT_SECRET` (mínimo de 32 bytes); em produção
-ele é obrigatório (`application-prod.yml`). O issuer é `JWT_ISSUER` e o tempo de vida `JWT_TTL`.
+Os usuários agora são persistidos na tabela `usuarios` (migration `V2__create_usuarios.sql`),
+com a senha em hash **BCrypt** e as roles em texto. O `UsuarioDetailsService` lê o cadastro pela
+porta `UsuarioRepositoryPort`, implementada pelo adapter JPA (`persistence/usuario`).
+
+Em desenvolvimento/teste (`@Profile("!prod")`), o `UsuarioSeedConfig` cria a credencial inicial a
+partir de `security.usuario` (`APP_USERNAME` / `APP_PASSWORD` / `APP_ROLES`) apenas se ela ainda não
+existir — a senha é hasheada antes de gravar. Em produção o seed **não roda**: os usuários devem ser
+provisionados por processo controlado. O segredo HS256 vem de `JWT_SECRET` (mínimo de 32 bytes) e é
+obrigatório em produção (`application-prod.yml`). O issuer é `JWT_ISSUER` e o tempo de vida `JWT_TTL`.
 
 O `SecurityConfig` aplica as regras:
 

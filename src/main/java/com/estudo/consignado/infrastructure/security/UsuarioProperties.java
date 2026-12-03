@@ -5,8 +5,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.util.List;
 
 /**
- * Credencial de demonstração usada enquanto não existe a slice de usuários.
- * Em produção, substituir por um {@code UserDetailsService} persistente.
+ * Credencial inicial usada apenas para semear o banco em desenvolvimento/teste.
+ *
+ * <p>Em produção o seed não roda ({@code @Profile("!prod")}) e os usuários devem
+ * ser provisionados externamente. A senha é gravada somente como hash BCrypt.</p>
  */
 @ConfigurationProperties(prefix = "security.usuario")
 public record UsuarioProperties(String username, String password, List<String> roles) {
