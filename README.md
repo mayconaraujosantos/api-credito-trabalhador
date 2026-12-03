@@ -50,19 +50,42 @@ Aplicação sobe em `http://localhost:8080`; health check em `/actuator/health`.
 ./gradlew clean      # limpa artefatos
 ```
 
-## Estrutura de pacotes
+## Estrutura (Arquitetura Hexagonal)
+
+Ports & Adapters com dependências apontando sempre para dentro:
+`infrastructure → application → domain`.
 
 ```text
 com.estudo.consignado
-├── config/              # Security 7, OpenAPI, Virtual Threads
-├── controller/          # Endpoints REST e DTOs (Records)
-├── domain/
-│   ├── model/           # Entidades, Value Objects (CPF, Dinheiro) e Sealed States
-│   ├── exception/       # Exceções de domínio (ex.: MargemInsuficienteException)
-│   └── service/         # CalculadoraPriceService, MargemService, AverbacaoService
-├── repository/          # Interfaces Spring Data JPA
-└── integration/         # Declarative HTTP Clients (@HttpExchange) — eSocial/Caixa fictícios
+├── ApiConsigCltApplication.java   # bootstrap / @SpringBootApplication
+│
+├── domain/                        # núcleo — Java puro (sem Spring, JPA ou Jackson)
+│   ├── model/                     # Entidades, Value Objects (CPF, Dinheiro), Sealed States
+│   ├── exception/                 # Exceções de domínio (MargemInsuficienteException, ...)
+│   └── service/                   # Regras puras: CalculadoraPriceService, MargemService
+│
+├── application/                   # casos de uso (orquestração)
+│   ├── port/
+│   │   ├── in/                    # portas de entrada (contratos dos casos de uso)
+│   │   └── out/                   # portas de saída (repositórios, integrações)
+│   └── service/                   # SimularConsignadoService, ContratarConsignadoService, ...
+│
+└── infrastructure/
+    ├── config/                    # Security 7, OpenAPI, Virtual Threads, beans
+    └── adapter/
+        ├── in/web/                # adapters de entrada
+        │   ├── openapi/           # GERADO pelo OpenAPI Generator — não editar
+        │   └── mapper/            # DTO gerado <-> modelo de domínio
+        └── out/                   # adapters de saída
+            ├── persistence/       # JPA: entidades, Spring Data repositories, mappers
+            └── integration/       # @HttpExchange clients (eSocial/Caixa fictícios)
 ```
+
+Regras do projeto:
+
+- `domain` e `application` não importam `org.springframework`, `jakarta.persistence` nem `com.fasterxml.jackson`.
+- Casos de uso dependem apenas de `domain` + portas (`application/port/out`); as implementações ficam em `infrastructure/adapter/out`.
+- Controllers implementam as interfaces geradas em `infrastructure/adapter/in/web/openapi` e convertem DTOs para o domínio via mapper.
 
 Migrações versionadas ficam em `src/main/resources/db/migration` (Flyway).
 
@@ -93,8 +116,8 @@ openApiGenerate {
     library = 'spring-boot'
     inputSpec = file('src/main/resources/openapi/api-consig-clt-v1.yaml').path
     outputDir = layout.buildDirectory.dir('generated/openapi').get().asFile.path
-    apiPackage = 'com.estudo.consignado.api'
-    modelPackage = 'com.estudo.consignado.api.model'
+    apiPackage = 'com.estudo.consignado.infrastructure.adapter.in.web.openapi'
+    modelPackage = 'com.estudo.consignado.infrastructure.adapter.in.web.openapi.model'
     configOptions = [
         interfaceOnly : 'true',   // só interfaces; controllers implementam
         useSpringBoot4: 'true',   // Spring Boot 4 / Jakarta / Security 7

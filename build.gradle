@@ -65,9 +65,10 @@ openApiGenerate {
 	library = 'spring-boot'
 	inputSpec = openApiSpec.path
 	outputDir = openApiOutput.get().asFile.path
-	apiPackage = 'com.estudo.consignado.api'
-	modelPackage = 'com.estudo.consignado.api.model'
-	invokerPackage = 'com.estudo.consignado.api.invoker'
+	// Gerado como adapter de entrada (web) — controllers do domínio implementam as interfaces
+	apiPackage = 'com.estudo.consignado.infrastructure.adapter.in.web.openapi'
+	modelPackage = 'com.estudo.consignado.infrastructure.adapter.in.web.openapi.model'
+	invokerPackage = 'com.estudo.consignado.infrastructure.adapter.in.web.openapi.invoker'
 
 	configOptions = [
 		// gera apenas as interfaces (controllers implementam), sem main/app de exemplo
