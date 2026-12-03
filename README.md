@@ -87,6 +87,27 @@ Regras do projeto:
 - Casos de uso dependem apenas de `domain` + portas (`application/port/out`); as implementações ficam em `infrastructure/adapter/out`.
 - Controllers implementam as interfaces geradas em `infrastructure/adapter/in/web/openapi` e convertem DTOs para o domínio via mapper.
 
+### Testes (espelho da arquitetura)
+
+```text
+src/test/java/com/estudo/consignado
+├── HexagonalArchitectureTest.java          # ArchUnit: quebra de regra = build vermelho
+├── domain/{model,service,exception}/       # unitários, JUnit puro (sem Spring)
+├── application/service/                    # unitários com fakes das portas de saída
+└── infrastructure/
+    ├── ApiConsigCltApplicationTests.java   # smoke test @SpringBootTest
+    └── adapter/
+        ├── in/web/                         # @WebMvcTest / MockMvc
+        └── out/{persistence,integration}/  # @DataJpaTest (H2/Testcontainers), WireMock
+```
+
+Estratégia por camada:
+
+- **`domain` / `application`** — testes unitários rápidos, sem contexto Spring; portas de saída substituídas por fakes em memória.
+- **`infrastructure`** — testes de integração: slice tests (`@WebMvcTest`, `@DataJpaTest`) para cada adapter e `@SpringBootTest` só para o contexto completo.
+- **`HexagonalArchitectureTest`** (ArchUnit 1.4.1) — verifica que `domain` não importa framework, `application` não depende de `infrastructure`, portas são interfaces e adapters de entrada/saída não se conhecem. Enquanto os pacotes estão vazios, as regras usam `allowEmptyShould(true)`; remover quando as camadas forem populadas.
+- **`application-test.yml`** + `@ActiveProfiles("test")` — isola os testes do `SPRING_PROFILES_ACTIVE` do shell (H2 em memória).
+
 Migrações versionadas ficam em `src/main/resources/db/migration` (Flyway).
 
 ## Contrato da API (design-first)

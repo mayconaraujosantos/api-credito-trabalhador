@@ -152,4 +152,8 @@ com.estudo.consignado
 framework; os casos de uso dependem apenas de portas, e as implementações (JPA, HTTP clients,
 controllers) são adapters plugados via configuração.
 
+**Testes** espelham a mesma árvore em `src/test/java`: `domain/` e `application/` com testes
+unitários (sem Spring) e fakes das portas, `infrastructure/` com slice tests e `@SpringBootTest`.
+`HexagonalArchitectureTest` (ArchUnit) falha o build se a regra de dependência for quebrada.
+
     
