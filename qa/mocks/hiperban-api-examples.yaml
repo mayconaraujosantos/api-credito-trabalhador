@@ -1,0 +1,97 @@
+apiVersion: mocks.microcks.io/v1alpha1
+kind: APIExamples
+metadata:
+  name: Hiperban CLT API
+  version: '1.1.0'
+operations:
+  'POST /clt/atendimentos':
+    BMG sandbox:
+      request:
+        headers:
+          Accept: application/json
+          Content-Type: application/json
+        body:
+          cliente:
+            cpf: '12345678900'
+            nome: Fulano de Tal
+            data_nascimento: '1985-03-15'
+            telefone: '11987654321'
+            email: fulano@email.com
+      response:
+        status: '200'
+        mediaType: application/json
+        body:
+          success: true
+          atendimento_id: atd_xyz
+          bancos:
+            - banco_id: bmg
+              nome: BMG
+              autorizacao:
+                tipo: otp
+                instrucao: Autorização por código SMS.
+  'POST /clt/atendimentos/{atendimento_id}/bancos/{banco_id}/iniciar-autorizacao':
+    BMG OTP:
+      request:
+        parameters:
+          atendimento_id: atd_xyz
+          banco_id: bmg
+        headers:
+          Accept: application/json
+      response:
+        status: '200'
+        mediaType: application/json
+        body:
+          success: true
+          banco_id: bmg
+          autorizacao:
+            tipo: otp
+            instrucao: Informe o código de teste 123456.
+            reenvio_permitido: false
+            expira_em: '2030-01-01T00:00:00Z'
+  'POST /clt/atendimentos/{atendimento_id}/bancos/{banco_id}/autorizar':
+    BMG OTP autorizado:
+      request:
+        parameters:
+          atendimento_id: atd_xyz
+          banco_id: bmg
+        headers:
+          Accept: application/json
+          Content-Type: application/json
+        body:
+          codigo: '123456'
+      response:
+        status: '200'
+        mediaType: application/json
+        body:
+          success: true
+          banco_id: bmg
+          status_autorizacao: autorizado
+          ofertas:
+            - oferta_id: ofr_001
+              valor_liberado: 5000.00
+              valor_parcela: 250.00
+              prazo_meses: 24
+              taxa_juros_mensal: 1.79
+              cet_anual: 23.45
+  'GET /clt/atendimentos/{atendimento_id}/bancos/{banco_id}':
+    BMG autorizado:
+      request:
+        parameters:
+          atendimento_id: atd_xyz
+          banco_id: bmg
+        headers:
+          Accept: application/json
+      response:
+        status: '200'
+        mediaType: application/json
+        body:
+          success: true
+          banco_id: bmg
+          status_autorizacao: autorizado
+          ofertas:
+            - oferta_id: ofr_001
+              valor_liberado: 5000.00
+              valor_parcela: 250.00
+              prazo_meses: 24
+              taxa_juros_mensal: 1.79
+              cet_anual: 23.45

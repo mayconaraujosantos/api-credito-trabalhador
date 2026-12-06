@@ -34,7 +34,7 @@ sdk env           # ativa a JDK 21 na sessão atual
 
 ```bash
 # Ambiente padrão (PostgreSQL local; ajuste DB_* se necessário)
-./gradlew bootRun
+make run-dev
 
 # Outro banco/host (ex.: PostgreSQL em outra máquina)
 DB_HOST=192.168.1.10 DB_NAME=consignado_db DB_USER=admin DB_PASSWORD=admin123 \
@@ -301,6 +301,28 @@ Variáveis de ambiente:
 | `HIPERBAN_API_KEY` | API key `hb_test_...` / `hb_live_...` | vazio (só para subir o contexto local) |
 
 > A API key é usada apenas no backend (`Authorization: Bearer ...`), nunca no front nem no git.
+
+### Mock local com Microcks
+
+Para desenvolver e testar sem chamar a Hiperban nem usar uma chave comercial:
+
+```bash
+make mock-up     # inicia Microcks em localhost:8585 e importa o contrato local
+make run-mock    # inicia a API com HIPERBAN_BASE_URL apontando para Microcks
+# ao terminar:
+make mock-down
+```
+
+O mock usa o Microcks Uber (container efêmero) e a especificação versionada em
+`src/main/resources/openapi/hiperban-clt-v1.1.yaml`. As respostas são baseadas nos exemplos
+do contrato e em `qa/mocks/hiperban-api-examples.yaml`, que complementa os exemplos de
+interação para o fluxo de atendimento/OTP. `qa/mocks/hiperban-api-metadata.yaml` seleciona
+a resposta de sucesso para o CPF de teste `12345678900` e a resposta de erro para outros CPFs.
+Apenas título e versão são normalizados numa cópia em `build/` para formar uma URL de mock
+simples; a especificação versionada não é alterada. O
+mock não representa uma operação real nem substitui a homologação com a chave `hb_test_...`.
+O alvo `run-mock` injeta apenas a chave fictícia `local-mock`, ignorada pelo Microcks com
+autenticação desativada.
 
 Armadilhas do contrato já cobertas por teste:
 

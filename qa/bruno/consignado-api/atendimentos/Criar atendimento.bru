@@ -1,0 +1,47 @@
+meta {
+  name: Criar atendimento
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/v1/atendimentos
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Authorization: Bearer {{accessToken}}
+}
+
+body:json {
+  {
+    "cpf": "{{cpf}}",
+    "nome": "{{nome}}",
+    "dataNascimento": "{{dataNascimento}}",
+    "telefone": "{{telefone}}",
+    "email": "{{email}}"
+  }
+}
+
+script:post-response {
+  const body = res.getBody();
+  if (res.getStatus() === 201 && body) {
+    if (body.atendimentoId) {
+      bru.setEnvVar("atendimentoId", body.atendimentoId);
+    }
+    if (body.bancos && body.bancos.length > 0 && body.bancos[0].bancoId) {
+      bru.setEnvVar("bancoId", body.bancos[0].bancoId);
+    }
+  }
+}
+
+tests {
+  test("Atendimento criado com identificador e bancos", function() {
+    const body = res.getBody();
+    expect(res.getStatus()).to.equal(201);
+    expect(body.atendimentoId).to.be.a("string");
+    expect(body.bancos).to.be.an("array");
+  });
+}

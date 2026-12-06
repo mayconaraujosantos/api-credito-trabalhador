@@ -1,0 +1,30 @@
+meta {
+  name: Token com credenciais inválidas
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/token
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "username": "{{username}}",
+    "password": "{{invalidPassword}}"
+  }
+}
+
+tests {
+  test("Credenciais inválidas retornam 401 RFC 9457", function() {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getHeader("content-type")).to.contain("application/problem+json");
+    expect(res.getBody().status).to.equal(401);
+  });
+}

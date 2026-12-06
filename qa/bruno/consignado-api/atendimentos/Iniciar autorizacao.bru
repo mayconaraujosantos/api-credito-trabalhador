@@ -1,0 +1,24 @@
+meta {
+  name: Iniciar autorização no banco
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/atendimentos/{{atendimentoId}}/bancos/{{bancoId}}/autorizacao
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{accessToken}}
+}
+
+tests {
+  test("Inicia autorização do banco", function() {
+    const body = res.getBody();
+    expect(res.getStatus()).to.equal(200);
+    expect(body.tipo).to.be.a("string");
+    expect(body.instrucao).to.be.a("string");
+  });
+}

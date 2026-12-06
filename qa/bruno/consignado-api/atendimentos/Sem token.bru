@@ -1,0 +1,18 @@
+meta {
+  name: Rejeitar chamada sem token
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/atendimentos/{{atendimentoId}}/bancos/{{bancoId}}/ofertas
+  body: none
+  auth: none
+}
+
+tests {
+  test("Endpoint protegido sem token retorna 401", function() {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getHeader("content-type")).to.contain("application/problem+json");
+  });
+}

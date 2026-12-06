@@ -1,0 +1,32 @@
+meta {
+  name: Confirmar autorização com OTP
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/v1/atendimentos/{{atendimentoId}}/bancos/{{bancoId}}/autorizar
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Authorization: Bearer {{accessToken}}
+}
+
+body:json {
+  {
+    "codigoOtp": "{{codigoOtp}}"
+  }
+}
+
+tests {
+  test("Confirma autorização e retorna ofertas", function() {
+    const body = res.getBody();
+    expect(res.getStatus()).to.equal(200);
+    expect(body.bancoId).to.be.a("string");
+    expect(body.status).to.be.a("string");
+    expect(body.ofertas).to.be.an("array");
+  });
+}

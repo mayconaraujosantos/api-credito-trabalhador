@@ -1,0 +1,19 @@
+services:
+  microcks:
+    image: quay.io/microcks/microcks-uber:latest-native
+    ports:
+      - "8585:8080"
+
+  microcks-import:
+    image: quay.io/microcks/microcks-cli:1.0.3
+    entrypoint: ["microcks"]
+    command:
+      - import
+      - /spec/hiperban-clt-v1.1.yaml:true,/spec/hiperban-api-examples.yaml:false,/spec/hiperban-api-metadata.yaml:false
+      - --microcksURL=http://microcks:8080/api
+      - --keycloakClientId=local-mock
+      - --keycloakClientSecret=local-mock
+    volumes:
+      - ./build/hiperban-clt-microcks.yaml:/spec/hiperban-clt-v1.1.yaml:ro
+      - ./qa/mocks/hiperban-api-examples.yaml:/spec/hiperban-api-examples.yaml:ro
+      - ./qa/mocks/hiperban-api-metadata.yaml:/spec/hiperban-api-metadata.yaml:ro

@@ -1,0 +1,17 @@
+apiVersion: mocks.microcks.io/v1alpha1
+kind: APIMetadata
+metadata:
+  name: Hiperban CLT API
+  version: '1.1.0'
+operations:
+  'POST /clt/atendimentos':
+    dispatcher: JSON_BODY
+    dispatcherRules: |-
+      {
+        "exp": "/cliente/cpf",
+        "operator": "equals",
+        "cases": {
+          "12345678900": "sucesso",
+          "default": "erro"
+        }
+      }

@@ -8,6 +8,7 @@ DB_PORT ?= 5432
 DB_NAME ?= consignado_db
 DB_USER ?= admin
 DB_PASSWORD ?= admin123
+MICROCKS_MOCK_BASE_URL ?= http://localhost:8585/rest/Hiperban+CLT+API/1.1.0
 
 # Variáveis repassadas ao plugin Flyway via environment (o build.gradle lê DB_*).
 FLYWAY_ENV = DB_HOST=$(DB_HOST) DB_PORT=$(DB_PORT) DB_NAME=$(DB_NAME) \
@@ -18,6 +19,10 @@ BASELINE_VERSION ?= 1
 help:
 	@echo "Comandos disponiveis:"
 	@echo "  make run          Inicia a API com o perfil padrao (PostgreSQL)"
+	@echo "  make run-dev      Inicia a API explicitamente com o perfil default"
+	@echo "  make mock-up      Inicia Microcks e importa o contrato Hiperban"
+	@echo "  make run-mock     Inicia a API usando o mock local da Hiperban"
+	@echo "  make mock-down    Para o Microcks local"
 	@echo "  make run-prod     Inicia a API com PostgreSQL"
 	@echo "  make test         Executa os testes"
 	@echo "  make test-filter  Executa testes filtrados (TEST=NomeDaClasse)"
@@ -41,6 +46,41 @@ help:
 .PHONY: run
 run:
 	$(GRADLE) bootRun --args='$(ARGS)'
+
+.PHONY: run-dev
+run-dev:
+	$(GRADLE) bootRun --args='$(ARGS) --spring.profiles.active=default'
+
+.PHONY: mock-up
+mock-up:
+	@mkdir -p build
+	@sed \
+		-e 's/^  title: Hiperban — API Pública Consignado CLT$$/  title: Hiperban CLT API/' \
+		-e 's/^  version: v1\.1 · set\/2026$$/  version: 1.1.0/' \
+		src/main/resources/openapi/hiperban-clt-v1.1.yaml > build/hiperban-clt-microcks.yaml
+	docker compose up -d microcks
+	@ready=0; \
+	for attempt in $$(seq 1 60); do \
+		if curl --fail --silent http://localhost:8585/api/keycloak/config >/dev/null; then \
+			ready=1; \
+			break; \
+		fi; \
+		sleep 2; \
+	done; \
+	if [ $$ready -ne 1 ]; then \
+		echo "Microcks did not become ready at http://localhost:8585" >&2; \
+		exit 1; \
+	fi; \
+	docker compose run --rm microcks-import
+
+.PHONY: run-mock
+run-mock: mock-up
+	HIPERBAN_BASE_URL='$(MICROCKS_MOCK_BASE_URL)' HIPERBAN_API_KEY=local-mock \
+	$(GRADLE) bootRun --args='--spring.profiles.active=default $(ARGS)'
+
+.PHONY: mock-down
+mock-down:
+	docker compose down
 
 .PHONY: run-prod
 run-prod:
