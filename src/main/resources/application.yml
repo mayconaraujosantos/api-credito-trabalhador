@@ -10,7 +10,7 @@ spring:
   # Banco padrão de desenvolvimento: PostgreSQL local (sobrescreva com DB_*).
   # A suíte de testes usa H2 em memória via profile `test`.
   datasource:
-    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:consignado_db}
+    url: jdbc:postgresql://${DB_HOST:192.168.1.2}:${DB_PORT:5432}/${DB_NAME:consignado_db}
     driver-class-name: org.postgresql.Driver
     username: ${DB_USER:admin}
     password: ${DB_PASSWORD:admin123}
@@ -37,7 +37,7 @@ spring:
 # A credencial abaixo é apenas de desenvolvimento; troque por um UserDetailsService real.
 security:
   jwt:
-    secret: ${JWT_SECRET:dev-only-secret-change-me-0123456789abcdef}
+    secret: ${JWT_SECRET:cde283b93d6bc090f1612703bed019ea6853770434c81f3a3f34bcbf39157059}
     issuer: ${JWT_ISSUER:https://api-consig-clt.local}
     ttl: ${JWT_TTL:PT1H}
   usuario:

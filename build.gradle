@@ -144,7 +144,7 @@ tasks.named('check') {
 // explicitamente: ./gradlew flywayClean -PallowClean=true
 // ---------------------------------------------------------------------------
 def env = { String nome, String padrao -> System.getenv(nome) ?: padrao }
-def dbHost = env('DB_HOST', 'localhost')
+def dbHost = env('DB_HOST', '192.168.1.2')
 def dbPort = env('DB_PORT', '5432')
 def dbName = env('DB_NAME', 'consignado_db')
 
