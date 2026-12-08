@@ -1,8 +1,46 @@
 services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-consignado_db}
+      POSTGRES_USER: ${DB_USER:-admin}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-admin123}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
   microcks:
     image: quay.io/microcks/microcks-uber:latest-native
     ports:
       - "8585:8080"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      microcks:
+        condition: service_started
+    environment:
+      SPRING_PROFILES_ACTIVE: default
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-consignado_db}
+      DB_USER: ${DB_USER:-admin}
+      DB_PASSWORD: ${DB_PASSWORD:-admin123}
+      JWT_SECRET: ${JWT_SECRET:-docker-local-jwt-secret-change-me-0123456789}
+      APP_USERNAME: ${APP_USERNAME:-12345678901}
+      APP_PASSWORD: ${APP_PASSWORD:-senha123}
+      HIPERBAN_BASE_URL: http://microcks:8080/rest/Hiperban+CLT+API/1.1.0
+      HIPERBAN_API_KEY: local-mock
+    ports:
+      - "${API_HOST_PORT:-8081}:8080"
 
   microcks-import:
     image: quay.io/microcks/microcks-cli:1.0.3
@@ -17,3 +55,6 @@ services:
       - ./build/hiperban-clt-microcks.yaml:/spec/hiperban-clt-v1.1.yaml:ro
       - ./qa/mocks/hiperban-api-examples.yaml:/spec/hiperban-api-examples.yaml:ro
       - ./qa/mocks/hiperban-api-metadata.yaml:/spec/hiperban-api-metadata.yaml:ro
+
+volumes:
+  postgres-data:

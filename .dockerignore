@@ -1,0 +1,10 @@
+.git
+.gradle
+build
+.idea
+.vscode
+qa
+*.log
+.env
+.env.*
+.DS_Store

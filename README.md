@@ -307,11 +307,17 @@ Variáveis de ambiente:
 Para desenvolver e testar sem chamar a Hiperban nem usar uma chave comercial:
 
 ```bash
-make mock-up     # inicia Microcks em localhost:8585 e importa o contrato local
-make run-mock    # inicia a API com HIPERBAN_BASE_URL apontando para Microcks
-# ao terminar:
-make mock-down
+make docker-up    # inicia Microcks, PostgreSQL e API containerizada na porta 8081
+make docker-up API_HOST_PORT=8082  # use outra porta se 8081 já estiver ocupada
+make docker-down  # para a API e o PostgreSQL, preservando o volume do banco
+make mock-down    # para o Microcks
 ```
+
+O `Dockerfile` faz um build multi-stage com Java 21 e executa a aplicação como usuário
+não-root. A API fica disponível em `http://localhost:8081`; o PostgreSQL local usa um volume
+Docker, e o mock Microcks continua acessível em `http://localhost:8585`. Os valores padrão
+de usuário e senha são apenas para desenvolvimento local; defina variáveis de ambiente antes
+de usar em qualquer ambiente compartilhado.
 
 O mock usa o Microcks Uber (container efêmero) e a especificação versionada em
 `src/main/resources/openapi/hiperban-clt-v1.1.yaml`. As respostas são baseadas nos exemplos

@@ -23,6 +23,10 @@ help:
 	@echo "  make mock-up      Inicia Microcks e importa o contrato Hiperban"
 	@echo "  make run-mock     Inicia a API usando o mock local da Hiperban"
 	@echo "  make mock-down    Para o Microcks local"
+	@echo "  make docker-up    Sobe API, PostgreSQL e Microcks em containers"
+	@echo "  make docker-down  Para API e PostgreSQL em containers"
+	@echo "  make docker-build Gera a imagem Docker da API"
+	@echo "                  (API_HOST_PORT=8082 para escolher outra porta)"
 	@echo "  make run-prod     Inicia a API com PostgreSQL"
 	@echo "  make test         Executa os testes"
 	@echo "  make test-filter  Executa testes filtrados (TEST=NomeDaClasse)"
@@ -80,7 +84,19 @@ run-mock: mock-up
 
 .PHONY: mock-down
 mock-down:
-	docker compose down
+	docker compose stop microcks
+
+.PHONY: docker-build
+docker-build:
+	docker build -t api-consig-clt:local .
+
+.PHONY: docker-up
+docker-up: mock-up
+	API_HOST_PORT=$(API_HOST_PORT) docker compose up -d --build api
+
+.PHONY: docker-down
+docker-down:
+	docker compose stop api postgres
 
 .PHONY: run-prod
 run-prod:
